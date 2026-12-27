@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-// @ts-expect-error — el endpoint es JS de Vercel, sin tipos propios.
-import handler from '../../../api/imagen.js';
+import { describe, expect, it, vi } from 'vitest';
+import { createImageHandler } from '../../../api/imagen.js';
 
 /**
  * El proxy del banner, de punta a punta.
@@ -12,7 +11,7 @@ import handler from '../../../api/imagen.js';
  *  - nunca se le piden datos a la red interna,
  *  - un sitio que tarda o falla da un error legible, no una excepción.
  *
- * `fetch` se simula: aquí no hay red y lo que se prueba es el criterio.
+ * La petición segura se inyecta y se simula: aquí no hay red y se prueba el criterio.
  */
 
 function response(
@@ -36,6 +35,7 @@ function response(
       typeof body === 'string'
         ? new TextEncoder().encode(body).buffer
         : body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength),
+    discard: () => {},
   };
 }
 
@@ -61,18 +61,13 @@ function makeRes() {
   return res;
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
 describe('proxy del banner', () => {
   it('un enlace que ya es imagen devuelve la imagen', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => response('x', { type: 'image/gif', url: 'https://media.tenor.com/a.gif' })),
+    const remoteFetch = vi.fn(async () =>
+      response('x', { type: 'image/gif', url: 'https://media.tenor.com/a.gif' }),
     );
     const res = makeRes();
-    await handler({ query: { url: 'https://media.tenor.com/a.gif' } }, res);
+    await createImageHandler(remoteFetch)({ query: { url: 'https://media.tenor.com/a.gif' } }, res);
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({
       kind: 'image',
@@ -84,14 +79,11 @@ describe('proxy del banner', () => {
   it('un pin de Pinterest se resuelve por su og:image', async () => {
     const html =
       '<html><head><meta property="og:image" content="https://i.pinimg.com/736x/aa.jpg"></head></html>';
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        response(html, { type: 'text/html', url: 'https://www.pinterest.com/pin/1/' }),
-      ),
+    const remoteFetch = vi.fn(async () =>
+      response(html, { type: 'text/html', url: 'https://www.pinterest.com/pin/1/' }),
     );
     const res = makeRes();
-    await handler({ query: { url: 'https://pin.it/1WFJhGyD4' } }, res);
+    await createImageHandler(remoteFetch)({ query: { url: 'https://pin.it/1WFJhGyD4' } }, res);
     expect(res.body).toEqual({
       kind: 'page',
       url: 'https://www.pinterest.com/pin/1/',
@@ -101,44 +93,40 @@ describe('proxy del banner', () => {
 
   it('con raw=1 devuelve los bytes y su tipo, para saltarse el CORS', async () => {
     const bytes = new Uint8Array([137, 80, 78, 71]);
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => response(bytes, { type: 'image/png' })),
-    );
+    const remoteFetch = vi.fn(async () => response(bytes, { type: 'image/png' }));
     const res = makeRes();
-    await handler({ query: { url: 'https://i.pinimg.com/x.png', raw: '1' } }, res);
+    await createImageHandler(remoteFetch)(
+      { query: { url: 'https://i.pinimg.com/x.png', raw: '1' } },
+      res,
+    );
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toBe('image/png');
     expect(res.body).toBeInstanceOf(Buffer);
   });
 
   it('no descarga de la red interna', async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    const remoteFetch = vi.fn();
     const res = makeRes();
-    await handler({ query: { url: 'http://169.254.169.254/latest/meta-data/', raw: '1' } }, res);
+    await createImageHandler(remoteFetch)(
+      { query: { url: 'http://169.254.169.254/latest/meta-data/', raw: '1' } },
+      res,
+    );
     expect(res.statusCode).toBe(400);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(remoteFetch).not.toHaveBeenCalled();
   });
 
   it('una página sin imagen lo dice, no inventa una', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => response('<html>nada</html>', { type: 'text/html' })),
-    );
+    const remoteFetch = vi.fn(async () => response('<html>nada</html>', { type: 'text/html' }));
     const res = makeRes();
-    await handler({ query: { url: 'https://ejemplo.com/pagina' } }, res);
+    await createImageHandler(remoteFetch)({ query: { url: 'https://ejemplo.com/pagina' } }, res);
     expect((res.body as { kind: string }).kind).toBe('error');
     expect((res.body as { error: string }).error).toMatch(/no publica una imagen/i);
   });
 
   it('si el sitio falla, se devuelve un error legible', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => response('nope', { status: 500 })),
-    );
+    const remoteFetch = vi.fn(async () => response('nope', { status: 500 }));
     const res = makeRes();
-    await handler({ query: { url: 'https://ejemplo.com/x' } }, res);
+    await createImageHandler(remoteFetch)({ query: { url: 'https://ejemplo.com/x' } }, res);
     expect((res.body as { error: string }).error).toMatch(/500/);
   });
 });
