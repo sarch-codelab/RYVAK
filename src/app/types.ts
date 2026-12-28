@@ -37,6 +37,15 @@ export interface Message {
   /** Mensaje propio aún no confirmado (optimistic UI). */
   pending?: boolean;
   failed?: boolean;
+  /** Vista previa del mensaje al que responde esta cita. */
+  replyTo?: MessageReply;
+}
+
+/** Resumen del mensaje citado, para pintarlo sin pedir otra consulta. */
+export interface MessageReply {
+  id: string;
+  authorName: string;
+  content: string;
 }
 
 export interface Channel {

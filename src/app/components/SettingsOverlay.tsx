@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Cloud,
+  Download,
   Keyboard,
   MessageSquare,
   Palette,
@@ -43,6 +44,12 @@ import {
   saveProfile as saveProfileRemote,
   uploadProfileImage,
 } from '../lib/profile';
+import {
+  buildLocalExport,
+  buildServerExport,
+  downloadJson,
+  exportFilename,
+} from '../lib/exportData';
 import { IconButton } from './ui/IconButton';
 
 interface SettingsOverlayProps {
@@ -294,6 +301,9 @@ export function SettingsOverlay({
   const [savedFlash, setSavedFlash] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  /** Mientras se prepara y descarga el JSON de mis datos. */
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Mientras se borra la caché del service worker, el botón no se repite. */
   const [refreshing, setRefreshing] = useState(false);
@@ -807,14 +817,14 @@ export function SettingsOverlay({
                   <button
                     type="button"
                     onClick={() => {
-                      if (window.confirm('¿Restablecer todos los datos de la demo?')) {
+                      if (window.confirm('¿Borrar los datos guardados en este navegador? Se volverán a cargar desde el servidor.')) {
                         actions.resetAll();
                         onClose();
                       }
                     }}
                     className="px-3 py-2 rounded-lg bg-[#F04452]/15 border border-[#F04452]/40 text-[#ff8a8d] text-sm hover:bg-[#F04452]/25 flex items-center gap-2"
                   >
-                    <RotateCcw className="w-4 h-4" aria-hidden /> Restablecer demo
+                    <RotateCcw className="w-4 h-4" aria-hidden /> Borrar datos locales
                   </button>
                 </section>
               </div>
@@ -1007,6 +1017,51 @@ export function SettingsOverlay({
                         {isBackendConfigured() ? 'Iniciar sesión' : 'Ver opciones de cuenta'}
                       </button>
                     </>
+                  )}
+                </div>
+
+                <div className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+                  <h3 className="font-semibold text-(--app-text) mb-1">Tus datos</h3>
+                  <p className="text-sm text-(--app-text)/70 mb-1 leading-relaxed">
+                    Descarga un archivo JSON con tu perfil y los espacios de los que eres dueño:
+                    canales y mensajes. Con sesión se lee del servidor; sin sesión, de este navegador.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    onClick={async () => {
+                      setExporting(true);
+                      setExportError(null);
+                      try {
+                        const server = await buildServerExport();
+                        if (server && !server.ok) {
+                          setExportError(server.error);
+                          return;
+                        }
+                        const data = server ? server.data : buildLocalExport(state);
+                        downloadJson(data, exportFilename());
+                        setNotice(
+                          data.truncated
+                            ? 'Descargado, pero hay más de 5000 mensajes: el archivo trae solo los primeros.'
+                            : data.mode === 'server'
+                              ? `Descargado tu archivo con ${data.spaces.length} espacio(s) del servidor.`
+                              : `Descargado tu archivo con ${data.spaces.length} espacio(s) de este navegador.`,
+                        );
+                      } catch {
+                        setExportError('No se pudo preparar el archivo. Inténtalo otra vez.');
+                      } finally {
+                        setExporting(false);
+                      }
+                    }}
+                    className="mt-3 px-3 py-2 rounded-lg bg-(--app-bg-3) text-sm text-(--app-text) hover:bg-(--app-bg-4) disabled:opacity-50 disabled:pointer-events-none flex items-center gap-2"
+                  >
+                    <Download className="w-4 h-4" aria-hidden />
+                    {exporting ? 'Preparando…' : 'Descargar mis datos (JSON)'}
+                  </button>
+                  {exportError && (
+                    <p role="alert" className="mt-2 text-xs text-[#F04452]">
+                      {exportError}
+                    </p>
                   )}
                 </div>
 

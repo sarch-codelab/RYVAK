@@ -18,6 +18,7 @@ import {
   Trash2,
   AlertCircle,
   MoreHorizontal,
+  Reply,
   X,
 } from 'lucide-react';
 import { humanSize, MAX_BYTES } from '../../lib/attachments';
@@ -47,7 +48,7 @@ interface MessageListProps {
   /** Nombre del canal o del usuario, para el estado vacío. */
   title: string;
   isChannel: boolean;
-  onSend: (content: string, files?: File[]) => void;
+  onSend: (content: string, files?: File[], replyToId?: string | null) => void;
   onEdit: (id: string, content: string) => void;
   onDelete: (id: string) => void;
   onReact: (messageId: string, emoji: string) => void;
@@ -87,6 +88,10 @@ export function MessageList({
   const [editDraft, setEditDraft] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [showEmoji, setShowEmoji] = useState(false);
+  /** Mensaje al que se está respondiendo; se pinta encima del compositor. */
+  const [replyTarget, setReplyTarget] = useState<Message | null>(null);
+  /** Salto a un mensaje citado desde la propia lista. */
+  const [localFocusId, setLocalFocusId] = useState<string | null>(null);
   /** Mientras se piden mensajes anteriores a la base. */
   const [loadingOlder, setLoadingOlder] = useState(false);
   /** Ya no quedan mensajes anteriores en el servidor. */
@@ -188,29 +193,33 @@ export function MessageList({
    * dejar un salto al vacío, que es lo que pasa cuando el buscador devuelve
    * algo que la lista no tiene.
    */
+  const activeFocus = focusMessageId ?? localFocusId;
   useEffect(() => {
-    if (!focusMessageId) return;
+    if (!activeFocus) return;
     let cancelled = false;
     const attempt = async (triesLeft: number): Promise<void> => {
       if (cancelled) return;
-      const node = document.getElementById(`message-${focusMessageId}`);
+      const node = document.getElementById(`message-${activeFocus}`);
       if (node) {
         node.scrollIntoView({ block: 'center' });
-        setFlashId(focusMessageId);
+        setFlashId(activeFocus);
         setTimeout(() => setFlashId(null), 2200);
         // Se limpia el foco para poder volver a buscar el mismo mensaje: si el
         // valor se quedara, el efecto no se volvería a disparar.
         onFocusHandled?.();
+        setLocalFocusId(null);
         return;
       }
       if (triesLeft <= 0 || !onLoadOlder) {
         onFocusHandled?.();
+        setLocalFocusId(null);
         return;
       }
       const added = await onLoadOlder();
       if (added === 0) {
         // No está en la base o no hay más: no se insiste.
         onFocusHandled?.();
+        setLocalFocusId(null);
         return;
       }
       await attempt(triesLeft - 1);
@@ -219,7 +228,7 @@ export function MessageList({
     return () => {
       cancelled = true;
     };
-  }, [focusMessageId, onLoadOlder, onFocusHandled]);
+  }, [activeFocus, onLoadOlder, onFocusHandled]);
 
   // Autoscroll solo si el usuario ya estaba abajo (no interrumpe la lectura).
   const lastCount = useRef(messages.length);
@@ -239,6 +248,8 @@ export function MessageList({
     setVisibleCount(PAGE_SIZE);
     setDraft('');
     setEditingId(null);
+    setReplyTarget(null);
+    setLocalFocusId(null);
     requestAnimationFrame(() => {
       bottomRef.current?.scrollIntoView({ block: 'end' });
     });
@@ -254,18 +265,22 @@ export function MessageList({
     // Se puede enviar solo un archivo, sin texto: obligar a escribir algo para
     // mandar una captura es una fricción que nadie espera.
     if (!text && pendingFiles.length === 0) return;
-    sendRaw(text, pendingFiles.length > 0 ? pendingFiles : undefined);
+    sendRaw(text, pendingFiles.length > 0 ? pendingFiles : undefined, replyTarget?.id ?? null);
     setDraft('');
     setPendingFiles([]);
+    setReplyTarget(null);
     // «Ya no escribo»: sin esto, el aviso de los demás seguía hasta caducar.
     notifyTypingStopped(conversationId, myName);
     inputRef.current?.focus();
-  }, [draft, pendingFiles, sendRaw, conversationId, myName]);
+  }, [draft, pendingFiles, sendRaw, conversationId, myName, replyTarget]);
 
   const onInputKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submit();
+    }
+    if (e.key === 'Escape' && replyTarget) {
+      setReplyTarget(null);
     }
   };
 
@@ -279,10 +294,18 @@ export function MessageList({
     const isOwn = isMine(msg.authorId);
     return [
       { id: 'react', label: 'Añadir reacción rápida', icon: Smile, onClick: () => onReact(msg.id, '👍') },
-      // Aquí había "Responder", "Fijar mensaje" y "Marcar como no leído
-      // deshabilitadas para siempre: no hay hilos, ni fijados, ni marca de no
-      // leído por mensaje. Una fila en gris que nunca se puede pulsar solo
-      // hace pensar que la app está rota.
+      {
+        id: 'reply',
+        label: 'Responder',
+        icon: Reply,
+        onClick: () => {
+          setReplyTarget(msg);
+          inputRef.current?.focus();
+        },
+      },
+      // Aquí había "Fijar mensaje" y "Marcar como no leído" deshabilitadas para
+      // siempre: no hay fijados ni marca de no leído por mensaje. Una fila en
+      // gris que nunca se puede pulsar solo hace pensar que la app está rota.
       {
         id: 'copy',
         label: 'Copiar texto',
@@ -498,6 +521,22 @@ export function MessageList({
                     </div>
                   ) : (
                     <>
+                      {msg.replyTo && (
+                        <button
+                          type="button"
+                          onClick={() => setLocalFocusId(msg.replyTo!.id)}
+                          aria-label={`Ir al mensaje de ${msg.replyTo.authorName}`}
+                          className="mb-1 flex items-center gap-1.5 max-w-full text-left rounded-md pl-2 pr-2 py-0.5 bg-(--app-bg-3)/40 border-l-2 border-[#7C3AED]/70 hover:bg-(--app-bg-3)/70 transition-colors"
+                        >
+                          <Reply className="w-3 h-3 text-(--app-text)/50 flex-shrink-0 -scale-x-100" aria-hidden />
+                          <span className="text-xs font-semibold text-[#B794F6] flex-shrink-0">
+                            {msg.replyTo.authorName}
+                          </span>
+                          <span className="text-xs text-(--app-text)/60 truncate">
+                            {msg.replyTo.content}
+                          </span>
+                        </button>
+                      )}
                       <p className="text-sm text-(--app-text) leading-relaxed whitespace-pre-wrap break-words">
                         {msg.content}
                       </p>
@@ -610,6 +649,25 @@ export function MessageList({
       {/* Composer */}
       <div className="px-2 sm:px-4 pb-3 sm:pb-4 pt-1">
         <div className="bg-(--app-bg-2) rounded-xl border border-white/10 px-2 sm:px-3 py-2 focus-within:border-[#7C3AED]/50 transition-colors">
+          {replyTarget && (
+            <div className="flex items-center gap-2 mb-2 pl-1 pr-1 py-1 rounded-md bg-(--app-bg-1) border border-white/10">
+              <div className="w-0.5 self-stretch bg-[#7C3AED] rounded-full flex-shrink-0" aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-semibold text-[#B794F6] truncate">
+                  Respondiendo a {users[replyTarget.authorId]?.name ?? (isMine(replyTarget.authorId) ? myName : 'Jugador')}
+                </p>
+                <p className="text-[11px] text-(--app-text)/60 truncate">{replyTarget.content}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplyTarget(null)}
+                aria-label="Cancelar respuesta"
+                className="p-1 rounded hover:bg-white/10 text-(--app-text)/60 flex-shrink-0"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden />
+              </button>
+            </div>
+          )}
           {pendingFiles.length > 0 && (
             <ul className="flex flex-wrap gap-1.5 mb-2 pl-1" aria-label="Archivos por enviar">
               {pendingFiles.map((file, index) => (

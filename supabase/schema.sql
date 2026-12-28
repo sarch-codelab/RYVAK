@@ -75,10 +75,18 @@ create table if not exists public.nx_messages (
   content         text not null check (char_length(content) between 1 and 4000),
   -- Id del cliente para reconciliar el mensaje optimista y evitar duplicados.
   client_id       text,
+  -- Mensaje citado. Si se borra el original, la cita queda vacía pero el
+  -- mensaje que respondía no desaparece.
+  reply_to        uuid references public.nx_messages(id) on delete set null,
   edited_at       timestamptz,
   created_at      timestamptz not null default now(),
   unique (author_id, client_id)
 );
+
+-- Proyectos creados antes de existir las respuestas: se añade la columna sin
+-- tocar los datos.
+alter table public.nx_messages
+  add column if not exists reply_to uuid references public.nx_messages(id) on delete set null;
 
 -- El índice que sostiene el scroll infinito y el realtime.
 create index if not exists nx_messages_conv_idx

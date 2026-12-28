@@ -24,6 +24,12 @@ export interface RemoteReaction {
   userIds: string[];
 }
 
+export interface RemoteMessageReply {
+  id: string;
+  authorName: string;
+  content: string;
+}
+
 export interface RemoteMessage {
   id: string;
   conversationId: string;
@@ -34,6 +40,10 @@ export interface RemoteMessage {
   editedAt: number | null;
   /** Agrupadas por emoji, como las pinta la interfaz. */
   reactions: RemoteReaction[];
+  /** Id del mensaje citado, si responde a otro. */
+  replyToId?: string | null;
+  /** Resumen del citado, cuando el servidor lo trae en el join. */
+  replyTo?: RemoteMessageReply | null;
 }
 
 export type BackendResult<T = void> = { ok: true; data: T } | { ok: false; error: string };
@@ -404,6 +414,13 @@ interface MessageRow {
   created_at: string;
   edited_at: string | null;
   author_name?: string | null;
+  reply_to?: string | null;
+  /** Join a la propia tabla por `reply_to`; puede no venir. */
+  reply?: {
+    id?: string;
+    author_name?: string | null;
+    content?: string | null;
+  } | null;
   /** Lo que devuelve el join con `nx_reactions`; puede no venir. */
   nx_reactions?: {
     user_id: string;
@@ -434,6 +451,15 @@ function mapMessage(row: MessageRow): RemoteMessage {
     createdAt: new Date(row.created_at).getTime(),
     editedAt: row.edited_at ? new Date(row.edited_at).getTime() : null,
     reactions: groupReactions(row.nx_reactions),
+    replyToId: row.reply_to ?? null,
+    replyTo:
+      row.reply?.content && (row.reply.id ?? row.reply_to)
+        ? {
+            id: row.reply.id ?? row.reply_to ?? '',
+            authorName: row.reply.author_name ?? 'Jugador',
+            content: row.reply.content,
+          }
+        : null,
   };
 }
 
@@ -1059,20 +1085,27 @@ export async function sendRemoteMessage(input: {
   clientId: string;
   /** Espacio al que pertenece el canal. `null` en mensajes directos. */
   spaceId?: string | null;
+  /** Mensaje al que responde. Solo se envía si existe respuesta. */
+  replyToId?: string | null;
 }): Promise<BackendResult<RemoteMessage>> {
   const client = await getClient();
   if (!client) return fail('Modo local');
 
+  const row: Record<string, unknown> = {
+    conversation_id: input.conversationId,
+    author_id: input.authorId,
+    author_name: input.authorName,
+    content: input.content,
+    client_id: input.clientId,
+    space_id: input.spaceId ?? null,
+  };
+  // La columna puede no existir en un proyecto sin la migración de respuestas:
+  // solo se manda cuando hay cita, así los mensajes normales nunca fallan.
+  if (input.replyToId) row.reply_to = input.replyToId;
+
   const { data, error } = await client
     .from('nx_messages')
-    .insert({
-      conversation_id: input.conversationId,
-      author_id: input.authorId,
-      author_name: input.authorName,
-      content: input.content,
-      client_id: input.clientId,
-      space_id: input.spaceId ?? null,
-    })
+    .insert(row)
     .select('id, conversation_id, author_id, author_name, content, created_at, edited_at')
     .single();
 
@@ -1574,22 +1607,32 @@ export async function fetchMessages(
   const client = await getClient();
   if (!client) return fail('Modo local');
 
-  let query = client
-    .from('nx_messages')
-    .select(
-      'id, conversation_id, author_id, author_name, content, created_at, edited_at, nx_reactions(user_id, emoji)',
-    )
-    .eq('conversation_id', conversationId)
-    .order('created_at', { ascending: false })
-    .limit(limit);
+  const baseColumns = 'id, conversation_id, author_id, author_name, content, created_at, edited_at, nx_reactions(user_id, emoji)';
+  const withReply = `${baseColumns}, reply_to, reply:reply_to(id, author_name, content)`;
 
-  // `before` es un timestamp en ms. Se resta 1 ms para no volver a traer el
-  // propio mensaje de referencia cuando varios comparten milisegundo.
-  if (before) query = query.lt('created_at', new Date(before - 1).toISOString());
+  const run = (columns: string) => {
+    let query = client
+      .from('nx_messages')
+      .select(columns)
+      .eq('conversation_id', conversationId)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    // `before` es un timestamp en ms. Se resta 1 ms para no volver a traer el
+    // propio mensaje de referencia cuando varios comparten milisegundo.
+    if (before) query = query.lt('created_at', new Date(before - 1).toISOString());
+    return query;
+  };
 
-  const { data, error } = await query;
+  let { data, error } = await run(withReply);
+  // 42703 = la columna `reply_to` todavía no existe. Se sigue leyendo sin
+  // citas en vez de dejar el chat en blanco hasta aplicar la migración.
+  if (error && (error as { code?: string }).code === '42703') {
+    const fallback = await run(baseColumns);
+    data = fallback.data;
+    error = fallback.error;
+  }
   if (error) return fail(messageOf(error));
-  return ok((data as MessageRow[]).map(mapMessage).reverse());
+  return ok((data as unknown as MessageRow[]).map(mapMessage).reverse());
 }
 
 /**

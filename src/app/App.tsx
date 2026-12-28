@@ -696,6 +696,7 @@ export default function App() {
         servers={state.servers}
         users={state.users}
         dms={state.dms}
+        friends={state.friends}
         messages={state.messages}
         unread={unreadMap}
         profileName={state.profile.name}

@@ -1,15 +1,18 @@
-import { useMemo } from 'react';
-import { ArrowRight, Bell, Compass, Hash, MessageSquare, Music, Users } from 'lucide-react';
-import type { DmConversation, Message, Server, User } from '../types';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Bell, Hash, MessageSquare, Music, Users } from 'lucide-react';
+import type { DmConversation, Friendship, Message, Server, User } from '../types';
 import { OWN_USER_ID } from '../store/seed';
 import { Avatar } from './Avatar';
 import { IconButton } from './ui/IconButton';
 import { formatRelative } from '../lib/format';
+import { getConnected, onPresenceChange, type PresenceEntry } from '../lib/presence';
 
 interface HomePageProps {
   servers: Server[];
   users: Record<string, User>;
   dms: DmConversation[];
+  /** Amistades reales: el contador de «en línea» sale de aquí y de la presencia. */
+  friends: Friendship[];
   messages: Record<string, Message[]>;
   unread: Record<string, number>;
   profileName: string;
@@ -25,6 +28,7 @@ export function HomePage({
   servers,
   users,
   dms,
+  friends,
   messages,
   unread,
   profileName,
@@ -34,33 +38,49 @@ export function HomePage({
   onOpenDm,
   onOpenChannel,
 }: HomePageProps) {
+  // Presencia real: antes se contaba `users[].status`, que solo el propio
+  // usuario tenía en «online» y por eso salía «1 amigo en línea» sin amigos.
+  const [connected, setConnected] = useState<Record<string, PresenceEntry>>(() => getConnected());
+  useEffect(() => onPresenceChange(setConnected), []);
+
   const stats = useMemo(() => {
-    const onlineFriends = Object.values(users).filter(
-      (u) => u.id !== OWN_USER_ID && u.status === 'online',
+    const onlineFriends = friends.filter(
+      (f) => f.id !== OWN_USER_ID && connected[f.id]?.status === 'online',
     ).length;
     const unreadTotal = Object.values(unread).reduce((a, b) => a + b, 0);
     const totalMessages = Object.values(messages).reduce((a, m) => a + m.length, 0);
+    const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
     return [
-      { id: 'friends', label: 'Amigos en línea', value: String(onlineFriends), icon: Users, color: '#A3F51E' },
-      { id: 'servers', label: 'Servidores', value: String(servers.length), icon: Hash, color: '#7C3AED' },
-      { id: 'unread', label: 'Sin leer', value: String(unreadTotal), icon: MessageSquare, color: '#F5B324' },
-      { id: 'messages', label: 'Mensajes', value: String(totalMessages), icon: Bell, color: '#F04452' },
+      {
+        id: 'friends',
+        label: plural(onlineFriends, 'Amigo en línea', 'Amigos en línea'),
+        value: String(onlineFriends),
+        icon: Users,
+        color: '#A3F51E',
+      },
+      {
+        id: 'servers',
+        label: plural(servers.length, 'Servidor', 'Servidores'),
+        value: String(servers.length),
+        icon: Hash,
+        color: '#7C3AED',
+      },
+      {
+        id: 'unread',
+        label: plural(unreadTotal, 'Sin leer', 'Sin leer'),
+        value: String(unreadTotal),
+        icon: MessageSquare,
+        color: '#F5B324',
+      },
+      {
+        id: 'messages',
+        label: plural(totalMessages, 'Mensaje', 'Mensajes'),
+        value: String(totalMessages),
+        icon: Bell,
+        color: '#F04452',
+      },
     ];
-  }, [users, servers.length, unread, messages]);
-
-  const recent = useMemo(
-    () =>
-      dms
-        .map((dm) => ({
-          dm,
-          user: users[dm.userId],
-          last: (messages[dm.id] ?? []).slice(-1)[0],
-        }))
-        .filter((r) => r.user && r.last)
-        .sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))
-        .slice(0, 4),
-    [dms, users, messages],
-  );
+  }, [friends, connected, servers.length, unread, messages]);
 
   const channels = useMemo(() => {
     const list: { server: Server; channelId: string; channelName: string }[] = [];
@@ -74,6 +94,61 @@ export function HomePage({
     return list.slice(0, 4);
   }, [servers]);
 
+  /**
+   * Recientes: mensajes directos **y** canales con mensajes.
+   *
+   * Antes solo miraba los DM, así que con mensajes en un canal la tarjeta
+   * decía «Aún no hay conversaciones» mientras el contador marcaba 1 mensaje.
+   */
+  const recent = useMemo(() => {
+    const items: {
+      key: string;
+      kind: 'dm' | 'channel';
+      id: string;
+      serverId?: string;
+      title: string;
+      last: Message;
+      user?: User;
+      server?: Server;
+      channelId?: string;
+    }[] = [];
+
+    for (const dm of dms) {
+      const user = users[dm.userId];
+      const last = (messages[dm.id] ?? []).slice(-1)[0];
+      if (user && last) {
+        items.push({ key: dm.id, kind: 'dm', id: dm.id, title: user.name, last, user });
+      }
+    }
+    for (const server of servers) {
+      for (const channel of server.channels) {
+        if (channel.type !== 'text') continue;
+        const last = (messages[channel.id] ?? []).slice(-1)[0];
+        if (last) {
+          items.push({
+            key: channel.id,
+            kind: 'channel',
+            id: channel.id,
+            serverId: server.id,
+            channelId: channel.id,
+            title: `#${channel.name}`,
+            last,
+            server,
+          });
+        }
+      }
+    }
+    return items.sort((a, b) => b.last.createdAt - a.last.createdAt).slice(0, 4);
+  }, [dms, users, servers, messages]);
+
+  const hasAnyChannel = channels.length > 0;
+  const openQuickMessages = () => {
+    const first = recent[0];
+    if (!first) return;
+    if (first.kind === 'dm') onOpenDm(first.id);
+    else if (first.serverId) onOpenChannel(first.serverId, first.id);
+  };
+
   return (
     <div className="flex-1 min-w-0 flex flex-col bg-(--app-bg-1)">
       <header className="h-[calc(3rem+var(--safe-top,0px))] pt-[var(--safe-top,0px)] px-4 flex items-center justify-between border-b border-white/10">
@@ -84,12 +159,6 @@ export function HomePage({
         <div className="flex items-center gap-1">
           <IconButton label="Reproductor de música" active={musicVisible} onClick={onToggleMusic}>
             <Music className="w-5 h-5" aria-hidden />
-          </IconButton>
-          <IconButton label="Notificaciones" disabled>
-            <Bell className="w-5 h-5" aria-hidden />
-          </IconButton>
-          <IconButton label="Explorar servidores" disabled className="hidden sm:inline-flex">
-            <Compass className="w-5 h-5" aria-hidden />
           </IconButton>
         </div>
       </header>
@@ -128,18 +197,17 @@ export function HomePage({
                       const first = channels[0];
                       if (first) onOpenChannel(first.server.id, first.channelId);
                     }}
-                    className="px-4 sm:px-5 py-2.5 bg-[#7C3AED] hover:bg-[#6B2ED6] text-white font-semibold text-sm rounded-lg transition-colors flex items-center justify-center sm:justify-start gap-2"
+                    disabled={!hasAnyChannel}
+                    className="px-4 sm:px-5 py-2.5 bg-[#7C3AED] hover:bg-[#6B2ED6] text-white font-semibold text-sm rounded-lg transition-colors flex items-center justify-center sm:justify-start gap-2 disabled:opacity-40 disabled:pointer-events-none"
                   >
                     Ir al primer canal
                     <ArrowRight className="w-4 h-4" aria-hidden />
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const firstDm = recent[0]?.dm;
-                      if (firstDm) onOpenDm(firstDm.id);
-                    }}
-                    className="px-4 sm:px-5 py-2.5 bg-(--app-bg-3) hover:bg-(--app-bg-4) text-(--app-text) font-semibold text-sm rounded-lg transition-colors text-center"
+                    onClick={openQuickMessages}
+                    disabled={recent.length === 0}
+                    className="px-4 sm:px-5 py-2.5 bg-(--app-bg-3) hover:bg-(--app-bg-4) text-(--app-text) font-semibold text-sm rounded-lg transition-colors text-center disabled:opacity-40 disabled:pointer-events-none"
                   >
                     Ver mis mensajes
                   </button>
@@ -169,29 +237,51 @@ export function HomePage({
                 <p className="text-sm text-(--app-text)/60">Aún no hay conversaciones.</p>
               ) : (
                 <ul className="space-y-1">
-                  {recent.map(({ dm, user, last }) => (
-                    <li key={dm.id}>
+                  {recent.map((item) => (
+                    <li key={item.key}>
                       <button
                         type="button"
-                        onClick={() => onOpenDm(dm.id)}
+                        onClick={() => {
+                          if (item.kind === 'dm') onOpenDm(item.id);
+                          else if (item.serverId) onOpenChannel(item.serverId, item.id);
+                        }}
                         className="w-full flex items-center gap-3 px-2 py-2 rounded-lg text-left hover:bg-(--app-bg-3)/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED]"
                       >
-                        <Avatar image={user.image} initials={user.initials} name={user.name} size={34} status={user.status} />
+                        {item.kind === 'dm' && item.user ? (
+                          <Avatar
+                            image={item.user.image}
+                            initials={item.user.initials}
+                            name={item.user.name}
+                            size={34}
+                            status={item.user.status}
+                          />
+                        ) : (
+                          <span
+                            className="w-[34px] h-[34px] rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
+                            style={{
+                              backgroundColor: `${item.server?.accent ?? '#7C3AED'}33`,
+                              color: item.server?.accent ?? '#7C3AED',
+                            }}
+                            aria-hidden
+                          >
+                            #
+                          </span>
+                        )}
                         <span className="flex-1 min-w-0">
                           <span className="block text-sm font-medium text-(--app-text) truncate">
-                            {user.name}
+                            {item.title}
                           </span>
                           <span className="block text-xs text-(--app-text)/60 truncate">
-                            {last?.content}
+                            {item.last.content}
                           </span>
                         </span>
                         <span className="flex flex-col items-end gap-1">
                           <span className="text-[10px] text-(--app-text)/50">
-                            {last ? formatRelative(last.createdAt) : ''}
+                            {formatRelative(item.last.createdAt)}
                           </span>
-                          {(unread[dm.id] ?? 0) > 0 && (
+                          {item.kind === 'dm' && (unread[item.id] ?? 0) > 0 && (
                             <span className="min-w-4 h-4 px-1 rounded-full bg-[#F04452] text-white text-[10px] font-bold flex items-center justify-center">
-                              {unread[dm.id]}
+                              {unread[item.id]}
                             </span>
                           )}
                         </span>

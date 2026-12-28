@@ -77,8 +77,8 @@ export function ChannelView({
    * texto que la persona escribió.
    */
   const send = useCallback(
-    async (content: string, files?: File[]) => {
-      const messageId = actions.sendMessage(conversationId, content || 'Archivo adjunto');
+    async (content: string, files?: File[], replyToId?: string | null) => {
+      const messageId = actions.sendMessage(conversationId, content || 'Archivo adjunto', replyToId);
       if (!files || files.length === 0) return;
 
       for (const file of files) {
@@ -276,7 +276,7 @@ export function ChannelView({
           me={profile}
           title={channel.name}
           isChannel
-          onSend={(content, files) => void send(content, files)}
+          onSend={(content, files, replyToId) => void send(content, files, replyToId)}
           onEdit={edit}
           onDelete={remove}
           onReact={react}

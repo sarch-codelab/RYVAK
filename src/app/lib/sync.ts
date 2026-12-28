@@ -83,12 +83,24 @@ export function rememberAccount(user: RemoteUser | null): void {
   cachedAccount = user;
 }
 
-export async function pullAll(): Promise<boolean> {
+let inFlightPull: Promise<boolean> | null = null;
+
+export function pullAll(): Promise<boolean> {
   if (!isBackendConfigured() || !hasBackendSession()) {
     set('off');
-    return false;
+    return Promise.resolve(false);
   }
+  // Al arrancar se llama dos veces (sesión inicial + aviso de auth) y cada
+  // llamada bajaba todos los canales otra vez. Si ya hay una en marcha, se
+  // reutiliza en vez de duplicar peticiones.
+  if (inFlightPull) return inFlightPull;
+  inFlightPull = doPullAll().finally(() => {
+    inFlightPull = null;
+  });
+  return inFlightPull;
+}
 
+async function doPullAll(): Promise<boolean> {
   set('syncing');
   try {
     const session = await currentSession();
@@ -247,6 +259,9 @@ export async function pullAll(): Promise<boolean> {
     const current = getState();
     for (const server of current.servers) {
       for (const channel of server.channels) {
+        // Los canales de voz no tienen mensajes: pedirlos era una consulta
+        // vacía por cada uno en cada arranque.
+        if (channel.type !== 'text') continue;
         const result = await fetchMessages(channel.id, 50);
         if (!result.ok) continue;
         mergeRemote({ messages: { [channel.id]: result.data } });
@@ -327,6 +342,8 @@ export async function pushMessage(input: {
   conversationId: string;
   content: string;
   authorName: string;
+  /** Mensaje al que responde esta cita. */
+  replyToId?: string | null;
 }): Promise<RemoteMessage | null> {
   if (!isBackendConfigured() || !hasBackendSession()) return null;
 
@@ -354,6 +371,7 @@ export async function pushMessage(input: {
     content: input.content,
     clientId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     spaceId: isDm ? null : (space?.isRemote ? space.id : null),
+    replyToId: input.replyToId ?? null,
   });
 
   if (!result.ok) {

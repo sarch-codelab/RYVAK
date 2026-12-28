@@ -197,6 +197,21 @@ export function getMyRoleForSpace(spaceId: string): SpaceRoleLike | null {
  *    confirmación), se actualiza en su sitio.
  *  - **No resucita borrados**: si no está la conversación no se crea de cero.
  */
+function resolveLiveReply(remote: RemoteMessage, rows: Message[]): Message['replyTo'] {
+  if (remote.replyTo) {
+    return { id: remote.replyTo.id, authorName: remote.replyTo.authorName, content: remote.replyTo.content };
+  }
+  if (!remote.replyToId) return undefined;
+  const target = rows.find((m) => m.id === remote.replyToId);
+  if (!target) return undefined;
+  const author = state.users[target.authorId];
+  return {
+    id: target.id,
+    authorName: author?.name ?? 'Jugador',
+    content: target.content,
+  };
+}
+
 export function mergeLiveMessage(conversationId: string, remote: RemoteMessage): void {
   setState((s) => {
     const rows = s.messages[conversationId];
@@ -211,11 +226,18 @@ export function mergeLiveMessage(conversationId: string, remote: RemoteMessage):
       // actualización en vivo de un mensaje.
       reactions: remote.reactions?.map((r) => ({ emoji: r.emoji, userIds: [...r.userIds] })) ?? [],
       editedAt: remote.editedAt ?? undefined,
+      replyTo: resolveLiveReply(remote, rows),
     };
 
     const exists = rows.some((m) => m.id === remote.id);
+    // Al editar, el aviso en vivo trae `reply_to` pero no el resumen del citado:
+    // se conserva el que ya estaba para no borrar la cita en pantalla.
     const next = exists
-      ? rows.map((m) => (m.id === remote.id ? { ...incoming, reactions: m.reactions } : m))
+      ? rows.map((m) =>
+          m.id === remote.id
+            ? { ...incoming, replyTo: incoming.replyTo ?? m.replyTo, reactions: m.reactions }
+            : m,
+        )
       : [...rows, incoming];
 
     return {
@@ -430,6 +452,9 @@ export function mergeRemote(input: {
               ? row.reactions.map((r) => ({ emoji: r.emoji, userIds: [...r.userIds] }))
               : (s.messages[conversationId]?.find((m) => m.id === row.id)?.reactions ?? []),
           editedAt: row.editedAt ?? undefined,
+          replyTo: row.replyTo
+            ? { id: row.replyTo.id, authorName: row.replyTo.authorName, content: row.replyTo.content }
+            : undefined,
         }));
       }
       next.messages = merged;
@@ -1022,8 +1047,19 @@ export const actions = {
    * confirmación: por eso la base tenía cero mensajes mientras la app decía
    * haber enviado todo.
    */
-  sendMessage(conversationId: string, content: string): string {
+  sendMessage(conversationId: string, content: string, replyToId?: string | null): string {
     const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const target = replyToId
+      ? (state.messages[conversationId] ?? []).find((m) => m.id === replyToId)
+      : undefined;
+    const targetAuthor = target ? state.users[target.authorId] : undefined;
+    const replyTo = target
+      ? {
+          id: target.id,
+          authorName: targetAuthor?.name ?? (target.authorId === OWN_USER_ID ? state.profile.name || 'Tú' : 'Jugador'),
+          content: target.content,
+        }
+      : undefined;
     const message: Message = {
       id,
       authorId: OWN_USER_ID,
@@ -1031,6 +1067,7 @@ export const actions = {
       createdAt: Date.now(),
       reactions: [],
       pending: true,
+      ...(replyTo ? { replyTo } : {}),
     };
     setState((s) => ({
       ...s,
@@ -1044,6 +1081,7 @@ export const actions = {
       conversationId,
       content,
       authorName: state.profile.name || 'Jugador',
+      replyToId: replyTo?.id ?? null,
     }).then((remote) => {
       if (!remote) {
         // Sin sesión es modo local de verdad: se confirma en local y se dice.

@@ -55,7 +55,9 @@ let loading: Promise<SupabaseClient | null> | null = null;
 /** Configuración desde el entorno de Vite. `null` = modo local. */
 export function readBackendConfig(): BackendConfig | null {
   const env = import.meta.env as unknown as Record<string, string | undefined>;
-  const url = env.VITE_SUPABASE_URL?.trim();
+  // La barra final es habitual (se copia de Project URL) y antes hacía fallar
+  // la validación: la app decía "sin backend" con el backend bien configurado.
+  const url = env.VITE_SUPABASE_URL?.trim().replace(/\/+$/, '');
   const anonKey = env.VITE_SUPABASE_ANON_KEY?.trim();
   if (!url || !anonKey) return null;
   if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)) return null;

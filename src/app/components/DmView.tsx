@@ -31,7 +31,8 @@ export function DmView({
   // Tu perfil, para resolver tus propios mensajes antiguos.
   const profile = useAppState().profile;
   const send = useCallback(
-    (content: string) => actions.sendMessage(conversationId, content),
+    (content: string, _files?: File[], replyToId?: string | null) =>
+      actions.sendMessage(conversationId, content, replyToId),
     [conversationId],
   );
   const edit = useCallback(
