@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readSfuUrl, sfuStatusLabel, toSfuSignal, SfuConnection } from './sfu';
 
 /**
- * El servidor SFU se prueba aparte y de verdad (scripts/test-sfu.mjs, 12
- * casos con sockets reales). Aquí se prueba el cliente: validación de URL,
+ * El servidor SFU se prueba aparte y de verdad (scripts/test-sfu.mjs, sockets
+ * reales). Aquí se prueba el cliente: validación de URL,
  * degradación y el adaptador que hace compatible el SFU con el motor de voz.
  */
 
@@ -93,12 +93,16 @@ describe('etiqueta de estado', () => {
 
 describe('cliente: fallos controlados', () => {
   it('una URL inválida se rechaza sin lanzar', async () => {
-    const conn = new SfuConnection('no-es-ws', 'sala', 'Yo');
+    const conn = new SfuConnection('no-es-ws', 'voice:11111111-1111-4111-8111-111111111111', 'jwt');
     await expect(conn.connect()).rejects.toThrow();
   });
 
   it('cerrar dos veces no lanza', () => {
-    const conn = new SfuConnection('ws://localhost:1', 'sala', 'Yo');
+    const conn = new SfuConnection(
+      'ws://localhost:1',
+      'voice:11111111-1111-4111-8111-111111111111',
+      'jwt',
+    );
     expect(() => {
       conn.close();
       conn.close();

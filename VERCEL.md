@@ -81,6 +81,9 @@ sin credenciales. Hasta que se configure, el botón devuelve
 
 `VITE_SFU_URL` **no** se pone con `/sfu` en Vercel: ese valor solo existe en el
 proxy de desarrollo. Si algún día hay SFU desplegado, va la `wss://` absoluta.
+La `SUPABASE_SERVICE_ROLE_KEY` se configura únicamente en el host de ese SFU,
+nunca en Vercel ni como `VITE_`; allí también se define `SFU_ALLOWED_ORIGINS`
+con el origen exacto de esta app (`https://ryvak-app.vercel.app`).
 
 ### Medición remota de rendimiento
 

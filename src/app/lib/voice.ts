@@ -64,6 +64,8 @@ export interface VoiceJoinOptions {
   display: string;
   /** Enviar señal a un motor de transporte (Supabase). */
   sendSignal?: (signal: VoiceSignal) => void;
+  /** JWT actual para el handshake autenticado del SFU. */
+  getSfuAccessToken?: () => Promise<string | null>;
   /**
    * Abre la escucha de la sala. NO recibe el handler: el motor es el dueño de
    * qué hacer con cada señal.
@@ -202,7 +204,6 @@ export function isTurnConfigured(): boolean {
   return readTurnServers().length > 0 || turnFromApi.length > 0 || turnApiUrl() !== null;
 }
 
-
 /** Nivel RMS de un analizador, normalizado 0..1. */
 export function computeLevel(analyser: AnalyserNode, buffer: Uint8Array): number {
   analyser.getByteTimeDomainData(buffer);
@@ -235,7 +236,10 @@ export class VoiceEngine {
 
   private micAnalyser: AnalyserNode | null = null;
   private micBuffer: Uint8Array | null = null;
-  private remoteAnalysers = new Map<string, { ctx: AudioContext; analyser: AnalyserNode; buffer: Uint8Array }>();
+  private remoteAnalysers = new Map<
+    string,
+    { ctx: AudioContext; analyser: AnalyserNode; buffer: Uint8Array }
+  >();
   private audioCtx: AudioContext | null = null;
   private rafId: number | null = null;
   private unsubSignals: (() => void) | null = null;
@@ -570,7 +574,13 @@ export class VoiceEngine {
   /* --------------------------- transporte SFU -------------------------- */
 
   private async joinViaSfu(url: string, options: VoiceJoinOptions): Promise<boolean> {
-    this.sfu = new SfuConnection(url, options.roomId, options.display, {
+    const accessToken = await options.getSfuAccessToken?.();
+    if (!accessToken) {
+      this.events.onError?.('Tu sesión expiró; no se pudo autenticar el SFU.');
+      return false;
+    }
+
+    this.sfu = new SfuConnection(url, options.roomId, accessToken, {
       onWelcome: (peerId, peers) => {
         this.sfuPeerId = peerId;
         this.sfuPeers = peers;
@@ -693,7 +703,10 @@ export class VoiceEngine {
     }
   }
 
-  private peerFor(userId: string, transport: 'sfu' | 'mesh' = this.transport === 'sfu' ? 'sfu' : 'mesh'): RTCPeerConnection {
+  private peerFor(
+    userId: string,
+    transport: 'sfu' | 'mesh' = this.transport === 'sfu' ? 'sfu' : 'mesh',
+  ): RTCPeerConnection {
     const existing = this.peers.get(userId);
     if (existing) return existing;
 

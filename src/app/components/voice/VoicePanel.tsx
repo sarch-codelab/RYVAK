@@ -26,6 +26,8 @@ import {
 import { isBackendConfigured } from '../../lib/supabaseClient';
 import { isSfuConfigured, type SfuPeerInfo } from '../../lib/sfu';
 import {
+  currentAccessToken,
+  currentSession,
   leaveVoicePresence,
   listVoicePresence,
   subscribeVoicePresence,
@@ -81,6 +83,8 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
   const [ringOn, setRingOn] = useState(isRingtoneEnabled);
   /** Quién estaba en la sala cuando entré: se usa para distinguir entradas. */
   const knownPeers = useRef<Set<string>>(new Set());
+  /** UUID de sesión en remoto; `me` solo existe en el modo de prueba local. */
+  const voiceUserIdRef = useRef(OWN_USER_ID);
   const screenRef = useRef<HTMLVideoElement | null>(null);
 
   const supported = isVoiceSupported();
@@ -103,31 +107,61 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
         setSharing(engineRef.current?.isSharingScreen() ?? false);
       },
       onParticipantLevel: (id, l) => {
-        setPeerLevels((prev) => (Math.abs((prev[id] ?? 0) - l) > 0.06 ? { ...prev, [id]: l } : prev));
+        setPeerLevels((prev) =>
+          Math.abs((prev[id] ?? 0) - l) > 0.06 ? { ...prev, [id]: l } : prev,
+        );
       },
     });
     engineRef.current = engine;
     engine.setPrefs(prefs);
 
     let unsubPresence: (() => void) | null = null;
+    let presencePublished = false;
+    let disposed = false;
+    let voiceUserId = OWN_USER_ID;
+    let voiceDisplay = displayName;
     void (async () => {
       // `join` ya pide el micrófono. Volver a llamarlo aquí encendía dos veces
       // el dispositivo y dejaba el primero huérfano.
       // La presencia va antes de anunciarse: el que entra tiene que encontrar
       // ya a los demás en la lista, o su aviso de entrada no le llega a nadie.
       if (remote) {
-        await upsertVoicePresence({
+        const session = await currentSession();
+        if (disposed) return;
+        if (!session) {
+          setStatus('error');
+          setDetail('Inicia sesión para unirte a un canal de voz.');
+          return;
+        }
+        voiceUserId = session.id;
+        voiceUserIdRef.current = voiceUserId;
+        voiceDisplay = session.displayName || displayName;
+
+        const presence = await upsertVoicePresence({
           roomId,
-          userId: OWN_USER_ID,
-          display: displayName,
+          userId: voiceUserId,
+          // El trigger de Supabase lo sustituye por el nombre del perfil antes
+          // de guardar; este valor solo mantiene el modo local compatible.
+          display: voiceDisplay,
           muted: false,
         });
+        if (disposed) {
+          if (presence.ok) void leaveVoicePresence(roomId, voiceUserId);
+          return;
+        }
+        if (!presence.ok) {
+          setStatus('error');
+          setDetail('No tienes acceso a este canal de voz.');
+          return;
+        }
+        presencePublished = true;
       }
       const joined = remote
         ? await engine.join({
             roomId,
-            userId: OWN_USER_ID,
-            display: displayName,
+            userId: voiceUserId,
+            display: voiceDisplay,
+            getSfuAccessToken: currentAccessToken,
             sendSignal: (signal) => {
               if (signal.toUser === '*') {
                 // Realtime solo entrega filas cuyo `to_user` sea mi id: una fila
@@ -136,10 +170,10 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
                 void listVoicePresence(roomId).then((res) => {
                   if (!res.ok) return;
                   for (const person of res.data) {
-                    if (person.userId === OWN_USER_ID) continue;
+                    if (person.userId === voiceUserId) continue;
                     void sendVoiceSignal({
                       roomId,
-                      fromUser: OWN_USER_ID,
+                      fromUser: voiceUserId,
                       toUser: person.userId,
                       kind: signal.kind,
                       payload: signal.payload,
@@ -150,7 +184,7 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
               }
               void sendVoiceSignal({
                 roomId: signal.roomId,
-                fromUser: OWN_USER_ID,
+                fromUser: voiceUserId,
                 toUser: signal.toUser,
                 kind: signal.kind,
                 payload: signal.payload,
@@ -165,11 +199,11 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
               // La suscripción es asíncrona; se devuelve un cleanup que espera.
               let unsub: (() => void) | null = null;
               let disposed = false;
-              void subscribeVoiceSignals(roomId, OWN_USER_ID, (signal) => {
+              void subscribeVoiceSignals(roomId, voiceUserId, (signal) => {
                 engine.receiveSignal({
                   roomId: signal.roomId,
                   fromUser: signal.fromUser,
-                  toUser: OWN_USER_ID,
+                  toUser: voiceUserId,
                   kind: signal.kind as 'offer' | 'answer' | 'ice' | 'join' | 'leave',
                   payload: signal.payload,
                 });
@@ -192,7 +226,7 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
         const present = await listVoicePresence(roomId);
         if (present.ok) {
           knownPeers.current = new Set(
-            present.data.map((p) => p.userId).filter((id) => id !== OWN_USER_ID),
+            present.data.map((p) => p.userId).filter((id) => id !== voiceUserId),
           );
           if (knownPeers.current.size > 0) void startTone();
         }
@@ -205,7 +239,7 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
          * tú solo.
          */
         unsubPresence = await subscribeVoicePresence(roomId, (event, userId, display) => {
-          if (userId === OWN_USER_ID) return;
+          if (userId === voiceUserId) return;
           if (event === 'enter') {
             if (knownPeers.current.has(userId)) return;
             knownPeers.current.add(userId);
@@ -223,9 +257,12 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
     })();
 
     return () => {
+      disposed = true;
       stopRing();
       unsubPresence?.();
-      void leaveVoicePresence(roomId, OWN_USER_ID);
+      // Solo intentamos limpiar una presencia que se publicó. Si RLS negó la
+      // entrada, no hacemos una mutación adicional ni ocultamos ese rechazo.
+      if (presencePublished) void leaveVoicePresence(roomId, voiceUserId);
       engine.destroy();
       engineRef.current = null;
     };
@@ -281,7 +318,7 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
     const engine = engineRef.current;
     if (!engine) return null;
     const mine = engine.getScreenStream();
-    if (mine) return { stream: mine, owner: OWN_USER_ID };
+    if (mine) return { stream: mine, owner: voiceUserIdRef.current };
     return engine.getRemoteScreen();
   }, [sharing, shareOwner, transport]);
 
@@ -292,7 +329,8 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
   useEffect(() => {
     const el = screenRef.current;
     if (!el) return;
-    const stream = engineRef.current?.getScreenStream() ?? engineRef.current?.getRemoteScreen()?.stream ?? null;
+    const stream =
+      engineRef.current?.getScreenStream() ?? engineRef.current?.getRemoteScreen()?.stream ?? null;
     if (el.srcObject !== stream) {
       el.srcObject = stream;
       if (stream) void el.play().catch(() => undefined);
@@ -359,7 +397,11 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
         <div className="flex items-center gap-2 px-3 py-2.5 border-b border-white/10">
           <span
             className={`w-2 h-2 rounded-full ${
-              status === 'connected' ? 'bg-[#A3F51E]' : status === 'error' ? 'bg-[#F04452]' : 'bg-[#F5B324]'
+              status === 'connected'
+                ? 'bg-[#A3F51E]'
+                : status === 'error'
+                  ? 'bg-[#F04452]'
+                  : 'bg-[#F5B324]'
             }`}
             aria-hidden
           />
@@ -429,7 +471,11 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
                 })}
               </div>
               <p className="text-[10px] text-(--app-text)/45 mt-1">
-                {muted ? 'Micrófono silenciado' : peak > 0.05 ? 'Se te escucha' : 'Habla para probar'}
+                {muted
+                  ? 'Micrófono silenciado'
+                  : peak > 0.05
+                    ? 'Se te escucha'
+                    : 'Habla para probar'}
               </p>
             </div>
           </div>
@@ -482,11 +528,16 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
                   >
                     {peer.name.slice(0, 2).toUpperCase()}
                   </span>
-                  <span className={`text-[11px] truncate flex-1 ${speaking ? 'text-[#A3F51E] font-medium' : 'text-(--app-text)/70'}`}>
+                  <span
+                    className={`text-[11px] truncate flex-1 ${speaking ? 'text-[#A3F51E] font-medium' : 'text-(--app-text)/70'}`}
+                  >
                     {peer.name}
                   </span>
                   {peer.muted ? (
-                    <MicOff className="w-3 h-3 text-[#F04452] flex-shrink-0" aria-label="Silenciado" />
+                    <MicOff
+                      className="w-3 h-3 text-[#F04452] flex-shrink-0"
+                      aria-label="Silenciado"
+                    />
                   ) : (
                     <span
                       className="w-8 h-1 rounded-full bg-(--app-bg-4) overflow-hidden flex-shrink-0"
@@ -519,7 +570,11 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
                 : 'bg-(--app-bg-3) text-(--app-text) hover:bg-(--app-bg-4)'
             }`}
           >
-            {muted ? <MicOff className="w-4 h-4" aria-hidden /> : <Mic className="w-4 h-4" aria-hidden />}
+            {muted ? (
+              <MicOff className="w-4 h-4" aria-hidden />
+            ) : (
+              <Mic className="w-4 h-4" aria-hidden />
+            )}
             {muted ? 'Activar' : 'Silenciar'}
           </button>
           <button
@@ -532,7 +587,11 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
                 : 'bg-(--app-bg-3) text-(--app-text) hover:bg-(--app-bg-4)'
             }`}
           >
-            {deafened ? <VolumeX className="w-4 h-4" aria-hidden /> : <Headphones className="w-4 h-4" aria-hidden />}
+            {deafened ? (
+              <VolumeX className="w-4 h-4" aria-hidden />
+            ) : (
+              <Headphones className="w-4 h-4" aria-hidden />
+            )}
             {deafened ? 'Escuchar' : 'Ensordecer'}
           </button>
           <button
@@ -546,13 +605,19 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
                 : 'bg-(--app-bg-3) text-(--app-text) hover:bg-(--app-bg-4)'
             }`}
           >
-            {sharing ? <MonitorOff className="w-4 h-4" aria-hidden /> : <Monitor className="w-4 h-4" aria-hidden />}
+            {sharing ? (
+              <MonitorOff className="w-4 h-4" aria-hidden />
+            ) : (
+              <Monitor className="w-4 h-4" aria-hidden />
+            )}
             {sharing ? 'Detener' : 'Pantalla'}
           </button>
         </div>
 
         {shareError && (
-          <p role="alert" className="px-3 pb-2 text-[10px] text-[#F5B324]">{shareError}</p>
+          <p role="alert" className="px-3 pb-2 text-[10px] text-[#F5B324]">
+            {shareError}
+          </p>
         )}
 
         {/* Pantalla compartida: se ve grande, encima de los controles */}
@@ -560,7 +625,7 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
           <div className="px-3 pb-3">
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#9D6BFF]">
-                {shareOwner === OWN_USER_ID ? 'Tu pantalla' : 'Pantalla compartida'}
+                {shareOwner === voiceUserIdRef.current ? 'Tu pantalla' : 'Pantalla compartida'}
               </span>
               {incoming && (
                 <button
@@ -686,8 +751,8 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
 
             <p className="flex items-start gap-1.5 text-[10px] text-(--app-text)/45 leading-relaxed">
               <Signal className="w-3 h-3 flex-shrink-0 mt-0.5" aria-hidden />
-              La supresión de ruido puede enmascarar pasos y disparos. En competitivo, apágala y
-              usa una buena entrada.
+              La supresión de ruido puede enmascarar pasos y disparos. En competitivo, apágala y usa
+              una buena entrada.
             </p>
           </div>
         )}

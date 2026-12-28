@@ -309,6 +309,25 @@ export async function currentSession(): Promise<RemoteUser | null> {
   return session?.user ? mapUser(session.user) : null;
 }
 
+/**
+ * JWT efímero para una conexión de servidor que el navegador no puede
+ * autenticar con cabeceras propias (como WebSocket). No se persiste ni se pone
+ * en la URL: el cliente lo manda como primer mensaje sobre WSS y el SFU lo
+ * verifica con Supabase antes de abrir la sala.
+ */
+export async function currentAccessToken(): Promise<string | null> {
+  if (!isBackendConfigured() || wasSignedOut()) return null;
+  const client = await getClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.auth.getSession();
+    if (error || !data.session?.access_token) return null;
+    return data.session.access_token;
+  } catch {
+    return null;
+  }
+}
+
 /** Escucha cambios de sesión (login, logout, refresh). Devuelve el cleanup. */
 export async function onAuthChange(
   callback: (user: RemoteUser | null) => void,
@@ -386,7 +405,11 @@ interface MessageRow {
   edited_at: string | null;
   author_name?: string | null;
   /** Lo que devuelve el join con `nx_reactions`; puede no venir. */
-  nx_reactions?: { user_id: string; emoji: string; nx_profiles?: { display_name?: string | null } | null }[];
+  nx_reactions?: {
+    user_id: string;
+    emoji: string;
+    nx_profiles?: { display_name?: string | null } | null;
+  }[];
 }
 
 /** Agrupa filas de `nx_reactions` por emoji, conservando quién reaccionó. */
@@ -1118,7 +1141,9 @@ export async function searchMessages(input: {
 
   const { data, error } = await client
     .from('nx_messages')
-    .select('id, conversation_id, author_id, author_name, content, created_at, edited_at, nx_reactions(user_id, emoji)')
+    .select(
+      'id, conversation_id, author_id, author_name, content, created_at, edited_at, nx_reactions(user_id, emoji)',
+    )
     .eq('space_id', input.spaceId)
     .ilike('content', pattern)
     .order('created_at', { ascending: false })
@@ -1207,7 +1232,9 @@ export async function fetchFriends(): Promise<BackendResult<RemoteFriendship[]>>
   // `nx_my_friends` no dice quién pidió: sin eso no se puede distinguir «me
   // pidió» de «le pedí», y la interfaz necesita las dos cosas. `getSession()`
   // del cliente es sincrónico y ya tiene la sesión en memoria.
-  const remoteId = client.auth.getSession ? ((await client.auth.getSession()).data.session?.user.id ?? null) : null;
+  const remoteId = client.auth.getSession
+    ? ((await client.auth.getSession()).data.session?.user.id ?? null)
+    : null;
   const pending = (mine.data ?? []) as { requester_id: string; addressee_id: string }[];
 
   type FriendRow = Parameters<typeof mapPerson>[0] & { status: string };
@@ -1230,7 +1257,9 @@ export async function fetchFriends(): Promise<BackendResult<RemoteFriendship[]>>
  * primaria (la solicitud existe, con los papeles al revés), así que se intenta
  * aceptar su solicitud: pedir y aceptar a la vez no puede quedar bloqueado.
  */
-export async function sendFriendRequest(userId: string): Promise<BackendResult<'sent' | 'accepted'>> {
+export async function sendFriendRequest(
+  userId: string,
+): Promise<BackendResult<'sent' | 'accepted'>> {
   const client = await getClient();
   if (!client) return fail('Modo local');
   const me = await currentUserId();
@@ -1346,7 +1375,12 @@ async function typingChannel(conversationId: string): Promise<TypingChannel | nu
   channel.subscribe((status) => {
     // Con error también se suelta: si no, el compositor esperaría para siempre
     // y el aviso no saldría nunca.
-    if (status === 'SUBSCRIBED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+    if (
+      status === 'SUBSCRIBED' ||
+      status === 'CHANNEL_ERROR' ||
+      status === 'TIMED_OUT' ||
+      status === 'CLOSED'
+    ) {
       markReady();
     }
   });
@@ -1453,7 +1487,9 @@ export async function toggleRemoteReaction(input: {
  * arrastre un join enorme: solo bajan las filas de las últimas N, que son las
  * que están en pantalla.
  */
-export async function fetchReactions(messageIds: string[]): Promise<BackendResult<Record<string, RemoteReaction[]>>> {
+export async function fetchReactions(
+  messageIds: string[],
+): Promise<BackendResult<Record<string, RemoteReaction[]>>> {
   const client = await getClient();
   if (!client) return fail('Modo local');
   if (messageIds.length === 0) return ok({});
@@ -1524,7 +1560,8 @@ export async function renameSpace(spaceId: string, name: string): Promise<Backen
     .select('name');
 
   if (error) return fail(messageOf(error));
-  if (!data || data.length === 0) return fail('Solo el dueño y los administradores pueden cambiar el nombre');
+  if (!data || data.length === 0)
+    return fail('Solo el dueño y los administradores pueden cambiar el nombre');
   return ok((data[0] as { name: string }).name);
 }
 
