@@ -2,7 +2,7 @@
  * GENERADO — no editar a mano.
  *
  * Origen: src/assets/brand/wordmark.svg
- * Regenerar: npm run logo
+ * Regenerar: npm run gen:logo
  *
  * El wordmark es un trazado propio, no una tipografía. Las letras toman el
  * color del contenedor (`currentColor`) y el triángulo de la A lleva su verde.

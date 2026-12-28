@@ -81,6 +81,24 @@ sin credenciales. Hasta que se configure, el botón devuelve
 
 `VITE_SFU_URL` **no** se pone con `/sfu` en Vercel: ese valor solo existe en el
 proxy de desarrollo. Si algún día hay SFU desplegado, va la `wss://` absoluta.
+La `SUPABASE_SERVICE_ROLE_KEY` se configura únicamente en el host de ese SFU,
+nunca en Vercel ni como `VITE_`; allí también se define `SFU_ALLOWED_ORIGINS`
+con el origen exacto de esta app (`https://ryvak-app.vercel.app`).
+
+### Medición remota de rendimiento
+
+`/api/rendimiento` abre Chromium para medir la aplicación, por lo que su destino
+**no** se toma del encabezado `Host` de quien hace la petición. Configura en
+Vercel la variable de servidor siguiente en Production, Preview y Development:
+
+| Variable | Valor recomendado |
+| --- | --- |
+| `RYVAK_PERFORMANCE_ORIGIN` | `https://ryvak-app.vercel.app` |
+
+Debe ser un origen HTTPS de RYVAK y **no** llevar prefijo `VITE_`: no es una
+variable del navegador. Si no se configura, el endpoint devuelve `503` sin
+arrancar Chromium. Como respaldo, el código acepta las variables de sistema
+`VERCEL_PROJECT_PRODUCTION_URL` y `VERCEL_URL` cuando Vercel las expone.
 
 ---
 

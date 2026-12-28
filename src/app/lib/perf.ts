@@ -4,10 +4,11 @@
  * Objetivo del producto: ser medible-mente más liviano que la competencia.
  * Aquí se mide y se recorta el trabajo del cliente:
  *
- *  - Modo rendimiento (auto / máximo / equilibrado): menos blur, menos
- *    animaciones, sin backdrop-filter, sin frames decorativos.
- *  - Auto-detección por hardware: `navigator.hardwareConcurrency`,
- *    `deviceMemory`, ahorro de batería y `prefers-reduced-motion`.
+ *  - Perfiles explícitos (máxima potencia / normal / alto rendimiento):
+ *    menos blur, animaciones y trabajo visual cuando se necesita.
+ *  - Lectura de hardware: `navigator.hardwareConcurrency`, `deviceMemory`,
+ *    ahorro de batería y `prefers-reduced-motion` para informar y migrar la
+ *    preferencia anterior, nunca para ocultar la elección de la persona.
  *  - Telemetría local de frames (FPS) y de memoria (Performance API).
  *
  * No hay dependencias: todo usa APIs estándar del navegador y degrada
@@ -16,22 +17,26 @@
 
 import { useSyncExternalStore } from 'react';
 
-export type PerfMode = 'auto' | 'max' | 'balanced';
-export type ResolvedPerf = 'max' | 'balanced';
+/**
+ * Tres perfiles explícitos. No hay un modo que baje los FPS a propósito:
+ * «alto rendimiento» es el que reduce trabajo para equipos modestos.
+ */
+export type PerfMode = 'power' | 'normal' | 'performance';
+export type ResolvedPerf = PerfMode;
 
 const PERF_MODE_KEY = 'app-perf-mode';
 const PERF_LEVEL_KEY = 'app-perf-level';
 
 export const PERF_MODE_LABEL: Record<PerfMode, string> = {
-  auto: 'Automático',
-  max: 'Máximo rendimiento',
-  balanced: 'Equilibrado',
+  power: 'Máxima potencia',
+  normal: 'Normal',
+  performance: 'Alto rendimiento',
 };
 
 export const PERF_MODE_HINT: Record<PerfMode, string> = {
-  auto: 'Se adapta a tu hardware y a la batería',
-  max: 'Apaga efectos, blur y animaciones. Lo más liviano posible',
-  balanced: 'Mantiene la estética, reduce el trabajo por frame',
+  power: 'Todos los efectos, animaciones y experiencia visual completa',
+  normal: 'Equilibrio para el uso diario',
+  performance: 'Reduce efectos y nodos para priorizar fluidez y batería',
 };
 
 /* -------------------------------------------------------------------------- */
@@ -74,8 +79,8 @@ export function detectHardware(): HardwareProfile {
 /* Store externo del modo de rendimiento (sin React en el módulo)             */
 /* -------------------------------------------------------------------------- */
 
-let currentMode: PerfMode = 'auto';
-let currentResolved: ResolvedPerf = 'max';
+let currentMode: PerfMode = 'normal';
+let currentResolved: ResolvedPerf = 'normal';
 const perfListeners = new Set<() => void>();
 
 function readStored(key: string): string | null {
@@ -94,11 +99,22 @@ function writeStored(key: string, value: string): void {
   }
 }
 
-function resolve(mode: PerfMode, hw: HardwareProfile): ResolvedPerf {
-  if (mode === 'max') return 'max';
-  if (mode === 'balanced') return 'balanced';
-  if (hw.reducedMotion || hw.saveData) return 'max';
-  return hw.lowEnd ? 'max' : 'balanced';
+function resolve(mode: PerfMode): ResolvedPerf {
+  return mode;
+}
+
+/**
+ * Conserva la preferencia de instalaciones anteriores sin dejar un selector
+ * fantasma de «automático»: elige una vez el equivalente más prudente.
+ */
+function migrateStoredMode(stored: string | null, hw: HardwareProfile): PerfMode | null {
+  if (stored === 'power' || stored === 'normal' || stored === 'performance') return stored;
+  if (stored === 'balanced') return 'normal';
+  if (stored === 'max') return 'performance';
+  if (stored === 'auto') {
+    return hw.reducedMotion || hw.saveData || hw.lowEnd ? 'performance' : 'normal';
+  }
+  return null;
 }
 
 function applyToDocument(resolved: ResolvedPerf, hw: HardwareProfile) {
@@ -106,7 +122,10 @@ function applyToDocument(resolved: ResolvedPerf, hw: HardwareProfile) {
   const root = document.documentElement;
   root.setAttribute('data-perf', resolved);
   root.setAttribute('data-hardware', hw.lowEnd ? 'low' : 'high');
-  root.style.setProperty('--perf-blur', resolved === 'max' ? '0px' : '12px');
+  root.style.setProperty(
+    '--perf-blur',
+    resolved === 'performance' ? '0px' : resolved === 'power' ? '16px' : '10px',
+  );
 }
 
 function notify() {
@@ -114,7 +133,7 @@ function notify() {
 }
 
 function recompute(hw: HardwareProfile = detectHardware()) {
-  currentResolved = resolve(currentMode, hw);
+  currentResolved = resolve(currentMode);
   applyToDocument(currentResolved, hw);
   writeStored(PERF_LEVEL_KEY, currentResolved);
   notify();
@@ -122,11 +141,12 @@ function recompute(hw: HardwareProfile = detectHardware()) {
 
 /** Carga inicial. Seguro de llamar más de una vez. */
 export function initPerf(): void {
-  const stored = readStored(PERF_MODE_KEY);
-  if (stored === 'auto' || stored === 'max' || stored === 'balanced') {
-    currentMode = stored;
-  }
-  recompute();
+  const hw = detectHardware();
+  const migrated = migrateStoredMode(readStored(PERF_MODE_KEY), hw);
+  if (migrated) currentMode = migrated;
+  // Escribe también la migración, para que no se evalúe cada vez que se abre.
+  writeStored(PERF_MODE_KEY, currentMode);
+  recompute(hw);
 }
 
 export function getPerfMode(): PerfMode {
@@ -220,15 +240,17 @@ export function readHeapMb(): number | null {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Recorta la lista de mensajes al presupuesto de nodos del modo actual.
- * En modo máximo se muestran menos mensajes por página: menos DOM, menos
- * memoria y menos trabajo de layout. El usuario puede pedir más.
+ * Recorta la lista de mensajes al presupuesto de nodos del perfil elegido.
+ * El historial sigue disponible mediante «cargar anteriores»; solo se limita
+ * el DOM vivo para cuidar memoria y layout.
  */
 export function pageBudget(resolved: ResolvedPerf, requested: number): number {
-  return resolved === 'max' ? Math.min(requested, 20) : requested;
+  if (resolved === 'performance') return Math.min(requested, 20);
+  if (resolved === 'normal') return Math.min(requested, 30);
+  return requested;
 }
 
 /** ¿Conviene animar? Base para decisiones de UI sin consultar el DOM. */
 export function canAnimate(resolved: ResolvedPerf): boolean {
-  return resolved !== 'max';
+  return resolved !== 'performance';
 }

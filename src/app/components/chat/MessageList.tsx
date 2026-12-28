@@ -114,8 +114,14 @@ export function MessageList({
   /** Tu nombre, para el aviso de «escribiendo» que reciben los demás. */
   const myName = myProfile?.name || users[OWN_USER_ID]?.name || 'Alguien';
 
-  // Presupuesto de render: en modo liviano se pintan menos nodos.
-  const budget = useMemo(() => pageBudget(document.documentElement.getAttribute('data-perf') === 'max' ? 'max' : 'balanced', visibleCount), [visibleCount]);
+  // Presupuesto de render: el perfil de alto rendimiento pinta menos nodos.
+  const budget = useMemo(() => {
+    const perf = document.documentElement.getAttribute('data-perf');
+    return pageBudget(
+      perf === 'power' || perf === 'performance' || perf === 'normal' ? perf : 'normal',
+      visibleCount,
+    );
+  }, [visibleCount]);
   const visible = useMemo(() => messages.slice(-budget), [messages, budget]);
   const hasMore = messages.length > visibleCount;
   const me = users[OWN_USER_ID];

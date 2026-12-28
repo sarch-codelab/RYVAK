@@ -133,7 +133,7 @@ en 4G tardará más; sirven de suelo, no de techo.
 | Listeners de eventos | 160 | 474 |
 | Peticiones | 7 | 7 |
 
-Bundle real: **222 KB gzip** (788 KB sin comprimir) en un solo archivo.
+Bundle de esa captura: **222 KB gzip** (788 KB sin comprimir) en un solo archivo. La auditoría del 27/12/2026 separó Supabase y las vistas no críticas del arranque web: la entrada actual mide **133.1 KiB gzip**, el SDK diferido **60.8 KiB gzip** y Voz/Ajustes se descargan al abrirse; véase [`auditoria-rendimiento.md`](./auditoria-rendimiento.md) para el método y los límites de esa comparación.
 
 Lectura honesta de los números:
 

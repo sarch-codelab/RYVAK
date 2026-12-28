@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { Menu, Search, Settings as SettingsIcon, Users, X } from 'lucide-react';
 import {
@@ -20,7 +20,6 @@ import {
 } from './lib/backend';
 import { ServerSidebar } from './components/ServerSidebar';
 import { ChannelSidebar } from './components/ChannelSidebar';
-import { MembersPanel } from './components/MembersPanel';
 import { fetchMyRole, type SpaceRole } from './lib/roles';
 import { ChannelView } from './components/ChannelView';
 import { DmView } from './components/DmView';
@@ -28,14 +27,7 @@ import { HomeSidebar } from './components/HomeSidebar';
 import { HomePage } from './components/HomePage';
 import { MembersList } from './components/MembersList';
 import { UserPanel } from './components/UserPanel';
-import { MusicPlayer } from './components/MusicPlayer';
-import { SettingsOverlay } from './components/SettingsOverlay';
 import { LoadingScreen } from './components/LoadingScreen';
-import { LfgView } from './components/lfg/LfgView';
-import { TournamentsView } from './components/tournaments/TournamentsView';
-import { GamerProfileView } from './components/profile/GamerProfileView';
-import { SafetyView } from './components/safety/SafetyView';
-import { PerformanceView } from './components/perf/PerformanceView';
 import { AuthDialog } from './components/auth/AuthDialog';
 import { ServerSettings } from './components/ServerSettings';
 import { Modal } from './components/ui/Modal';
@@ -53,6 +45,44 @@ import { setVisibleConversation, startLiveMessages, stopLiveMessages } from './l
 import { refreshFriends, startFriendsSync, stopFriendsSync } from './lib/friends';
 import { loadConversationMessages } from './lib/sync';
 import { setPresenceStatus, startPresence, stopPresence } from './lib/presence';
+
+/** Vistas no críticas: se descargan al navegar o abrir su panel. */
+const MembersPanel = lazy(() =>
+  import('./components/MembersPanel').then((module) => ({ default: module.MembersPanel })),
+);
+const MusicPlayer = lazy(() =>
+  import('./components/MusicPlayer').then((module) => ({ default: module.MusicPlayer })),
+);
+const SettingsOverlay = lazy(() =>
+  import('./components/SettingsOverlay').then((module) => ({ default: module.SettingsOverlay })),
+);
+const LfgView = lazy(() => import('./components/lfg/LfgView').then((module) => ({ default: module.LfgView })));
+const TournamentsView = lazy(() =>
+  import('./components/tournaments/TournamentsView').then((module) => ({ default: module.TournamentsView })),
+);
+const GamerProfileView = lazy(() =>
+  import('./components/profile/GamerProfileView').then((module) => ({ default: module.GamerProfileView })),
+);
+const SafetyView = lazy(() =>
+  import('./components/safety/SafetyView').then((module) => ({ default: module.SafetyView })),
+);
+const PerformanceView = lazy(() =>
+  import('./components/perf/PerformanceView').then((module) => ({ default: module.PerformanceView })),
+);
+
+function DeferredView({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex-1 flex items-center justify-center text-sm text-(--app-text)/60" role="status">
+          Cargando…
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
 
 const SIDEBAR_MIN = 220;
 const SIDEBAR_MAX = 380;
@@ -595,50 +625,52 @@ export default function App() {
 
     if (section === 'lfg') {
       return (
-        <LfgView
-          me={{ name: state.profile.name, handle: state.profile.handle, accent: '#7C3AED' }}
-          onContactAuthor={(authorId, authorName) => {
-            /*
-             * Los anuncios de ejemplo (los que siembra la demo) tienen ids como
-             * «david» o «sara»: no son cuentas. Abrir un chat con ellos sería un
-             * callejón sin salida, así que se dice en vez de fingirlo.
-             */
-            const isAccount = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-              authorId,
-            );
-            if (!isAccount) {
-              setNotice(
-                `«${authorName}» es un anuncio de ejemplo de la demo: no hay una cuenta detrás a la que escribir.`,
+        <DeferredView>
+          <LfgView
+            me={{ name: state.profile.name, handle: state.profile.handle, accent: '#7C3AED' }}
+            onContactAuthor={(authorId, authorName) => {
+              /*
+               * Los anuncios de ejemplo (los que siembra la demo) tienen ids como
+               * «david» o «sara»: no son cuentas. Abrir un chat con ellos sería un
+               * callejón sin salida, así que se dice en vez de fingirlo.
+               */
+              const isAccount = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                authorId,
               );
-              return;
-            }
-            const dmId = actions.openDmWith({
-              id: authorId,
-              name: authorName,
-              handle: '',
-              image: null,
-              accent: '#7C3AED',
-            });
-            goDm(dmId);
-          }}
-        />
+              if (!isAccount) {
+                setNotice(
+                  `«${authorName}» es un anuncio de ejemplo de la demo: no hay una cuenta detrás a la que escribir.`,
+                );
+                return;
+              }
+              const dmId = actions.openDmWith({
+                id: authorId,
+                name: authorName,
+                handle: '',
+                image: null,
+                accent: '#7C3AED',
+              });
+              goDm(dmId);
+            }}
+          />
+        </DeferredView>
       );
     }
 
     if (section === 'tournaments') {
-      return <TournamentsView />;
+      return <DeferredView><TournamentsView /></DeferredView>;
     }
 
     if (section === 'profile') {
-      return <GamerProfileView name={state.profile.name} />;
+      return <DeferredView><GamerProfileView name={state.profile.name} /></DeferredView>;
     }
 
     if (section === 'safety') {
-      return <SafetyView />;
+      return <DeferredView><SafetyView /></DeferredView>;
     }
 
     if (section === 'perf') {
-      return <PerformanceView />;
+      return <DeferredView><PerformanceView /></DeferredView>;
     }
 
     if (route.name === 'notFound') {
@@ -940,15 +972,21 @@ export default function App() {
         </nav>
       )}
 
-      {musicVisible && <MusicPlayer onClose={() => setMusicVisible(false)} />}
+      {musicVisible && (
+        <Suspense fallback={null}>
+          <MusicPlayer onClose={() => setMusicVisible(false)} />
+        </Suspense>
+      )}
 
       {rolesOpen && activeServer?.isRemote && (
-        <MembersPanel
-          spaceId={activeServer.id}
-          spaceName={activeServer.name}
-          myRole={myRole}
-          onClose={() => setRolesOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <MembersPanel
+            spaceId={activeServer.id}
+            spaceName={activeServer.name}
+            myRole={myRole}
+            onClose={() => setRolesOpen(false)}
+          />
+        </Suspense>
       )}
 
       {/* Panel del espacio abierto desde el engranaje o el clic derecho. */}
@@ -989,16 +1027,20 @@ export default function App() {
         </Modal>
       )}
 
-      <SettingsOverlay
-        isOpen={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        account={account}
-        onSignedOut={() => setAccount(null)}
-        onOpenAuth={() => {
-          setSettingsOpen(false);
-          setAuthOpen(true);
-        }}
-      />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsOverlay
+            isOpen
+            onClose={() => setSettingsOpen(false)}
+            account={account}
+            onSignedOut={() => setAccount(null)}
+            onOpenAuth={() => {
+              setSettingsOpen(false);
+              setAuthOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
       {authOpen && (
         <AuthDialog onClose={() => setAuthOpen(false)} onAuthenticated={(u) => setAccount(u)} />
       )}

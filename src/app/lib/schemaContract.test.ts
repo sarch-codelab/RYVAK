@@ -65,7 +65,9 @@ describe('contrato con el esquema de Supabase', () => {
     const withRls = new Set<string>();
     for (const file of SQL_FILES) {
       const source = readFileSync(join(ROOT, file), 'utf8');
-      for (const match of source.matchAll(/alter table public\.(\w+)\s+enable row level security/gi)) {
+      for (const match of source.matchAll(
+        /alter table public\.(\w+)\s+enable row level security/gi,
+      )) {
         withRls.add(match[1]);
       }
     }
@@ -76,5 +78,15 @@ describe('contrato con el esquema de Supabase', () => {
   it('las tablas de voz que usa la app existen', () => {
     expect(sql.has('nx_voice_signals')).toBe(true);
     expect(sql.has('nx_voice_presence')).toBe(true);
+  });
+
+  it('la señalización y presencia exigen pertenecer al canal de voz', () => {
+    const voiceSql = readFileSync(join(ROOT, 'supabase/voice.sql'), 'utf8');
+    expect(voiceSql).toContain('create or replace function public.nx_can_use_voice_room');
+    expect(voiceSql).toContain("and c.kind = 'voice'");
+    expect(voiceSql).toContain('nx_can_use_voice_room(room_id, auth.uid())');
+    expect(voiceSql).toContain('nx_can_use_voice_room(room_id, to_user)');
+    expect(voiceSql).toContain('create trigger nx_voice_presence_canonical_display');
+    expect(voiceSql).toContain('nx_set_voice_presence_display');
   });
 });

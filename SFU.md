@@ -73,14 +73,27 @@ WebSocket con JSON. Una conexión por persona, no por par.
 | `{type:'pong', t}`                   | Respuesta al ping                         |
 | `{type:'error', code}`               | `room-full`, `server-shutdown`            |
 
-### Conexión
+### Conexión autenticada
 
-```
-ws(s)://servidor/?room=voice%3Acanal-4&name=TuNombre
+La URL no lleva ni el nombre, ni la sala, ni el JWT: los proxies suelen guardar
+las query strings. El cliente abre el WebSocket y su **primer** mensaje es:
+
+```json
+{
+  "type": "auth",
+  "roomId": "voice:<uuid-del-canal>",
+  "accessToken": "<jwt-actual-de-supabase>"
+}
 ```
 
-El `room` es el mismo identificador que ya usa la malla (`voice:<id-canal>`), así
-que ambos transportes comparten sala lógicamente.
+El SFU valida el JWT con Supabase, comprueba que el canal existe y es de voz, y
+solo entonces verifica que la cuenta es miembro (o propietaria) del espacio. El
+nombre visible se toma del perfil del servidor, no del cliente. Una conexión
+sin autenticación, con token inválido o para un canal ajeno recibe un error y
+se cierra antes de crear una sala.
+
+El `roomId` usa el mismo identificador lógico que la malla (`voice:<id-canal>`),
+pero solo admite UUIDs de canales reales.
 
 ---
 
@@ -98,19 +111,30 @@ Nunca los dos a la vez en el mismo par.
 
 ## 5. Correr en local
 
+El proceso de voz no puede arrancar sin su configuración privada. Exporta las
+variables en la terminal donde corre el SFU (no tienen prefijo `VITE_`):
+
 ```bash
-npm run sfu        # terminal 1 → ws://localhost:8787
-npm run dev        # terminal 2 → http://localhost:5173/app/
+export SUPABASE_URL=https://tu-proyecto.supabase.co
+export SUPABASE_SERVICE_ROLE_KEY=tu_service_role_key_solo_servidor
+export SFU_ALLOWED_ORIGINS=http://localhost:5173
+npm run sfu
 ```
 
-En `.env`:
+En otra terminal:
+
+```bash
+npm run dev        # http://localhost:5173/app/
+```
+
+Y en `.env` de Vite:
 
 ```
 VITE_SFU_URL=/sfu
 ```
 
-La ruta relativa la proxya Vite a `127.0.0.1:8787` (ver `vite.config.ts`). Así el
-navegador ve `wss://` al mismo origen y no hay contenido mixto ni CORS.
+La ruta relativa la proxya Vite a `127.0.0.1:8787`. Así el navegador se conecta
+al mismo origen y el JWT se manda dentro del WebSocket, no en la URL.
 
 Comprobación rápida:
 
@@ -122,13 +146,14 @@ curl http://localhost:8787/health
 ### Pruebas
 
 ```bash
-npm run test:sfu        # 12 pruebas con sockets reales
-npx vitest run src/app/lib/sfu.test.ts   # 12 pruebas del cliente
+npm run test:sfu
+npx vitest run src/app/lib/sfu.test.ts
 ```
 
-Las del servidor cubren: handshake, entrada en sala, reenvío de SDP e ICE,
-estado de mute, ping/pong, mensajes corruptos, falta de sala, salida,
-sala completa.
+`test:sfu` levanta un servidor aislado con un autorizador de prueba y lo cierra
+al terminar; no necesita secretos ni un proceso manual previo. Cubre el rechazo
+sin JWT, de salas inválidas y de usuarios no autorizados, además de handshake,
+reenvío de SDP/ICE, mute, ping/pong, mensajes corruptos, salida y sala llena.
 
 ---
 
@@ -153,7 +178,17 @@ docker run -p 8787:8787 ryvak-sfu
 ```
 
 En Railway/Render: apuntar el servicio al `Dockerfile.sfu`, puerto 8787, health
-check en `/health`.
+check en `/health` y definir estas variables **solo en ese servicio**:
+
+```text
+SUPABASE_URL=https://tu-proyecto.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<service-role privada>
+SFU_ALLOWED_ORIGINS=https://ryvak-app.vercel.app
+```
+
+`SFU_ALLOWED_ORIGINS` admite varios orígenes separados por comas (por ejemplo,
+producción y un preview controlado). No admite comodines ni rutas. Si falta,
+el proceso se niega a arrancar en vez de exponer una sala abierta.
 
 ### Conectar la app
 
@@ -166,22 +201,23 @@ Sin barra final. La app acepta `wss://`, `ws://` y rutas relativas; rechaza
 
 ---
 
-## 7. Producción: lo que falta
+## 7. Producción: controles y límites
 
-| Tema             | Estado                    | Qué falta                                              |
-| ---------------- | ------------------------- | ------------------------------------------------------ |
-| TLS              | Lo pone el host           | Nada si va por Fly/Railway                            |
-| TURN             | No hace falta con SFU     | El SFU es el punto medio; no hay NAT entre pares       |
-| Escalado         | Una instancia             | Varias instancias necesitan salas fijas por nodo       |
-| Autenticación    | **Ninguna**               | Validar el token de Supabase antes de aceptar la sala  |
-| Límite por IP    | No                        | Evita que un script abra 1000 salas                    |
-| Grabación        | No                        | El servidor no descodifica audio, así que no puede     |
-| Métricas         | `/health` con contadores  | Prometheus si hace falta panel                          |
+| Tema              | Estado                   | Nota                                                                    |
+| ----------------- | ------------------------ | ----------------------------------------------------------------------- |
+| TLS               | Lo pone el host          | La app debe usar `wss://` en producción.                                |
+| Autenticación     | ✅ JWT de Supabase       | Se valida antes de crear una sala.                                      |
+| Autorización      | ✅ Membresía del espacio | El servidor consulta el canal y `nx_members`; no basta conocer el UUID. |
+| Origen            | ✅ Lista explícita       | `SFU_ALLOWED_ORIGINS` evita WebSocket cross-site.                       |
+| Abuso de mensajes | ✅ Básico                | Handshake de 5 s, payload máximo de 64 KB y señalización validada.      |
+| Escalado          | Una instancia            | Varias instancias necesitan afinidad de salas o un backend compartido.  |
+| Límite por IP     | Pendiente                | Conviene añadirlo en el proxy/host para mitigar conexiones masivas.     |
+| Grabación         | No                       | El proceso no descodifica ni conserva audio.                            |
+| Métricas          | `/health` con contadores | Prometheus si hace falta un panel.                                      |
 
-**Prioridad 1: autenticación.** Hoy cualquiera con la URL puede entrar a una
-sala. En la malla lo cubre RLS de Supabase; en el SFU no hay nada equivalente
-todavía. Antes de exponerlo a internet hay que validar el JWT de Supabase en el
-handshake.
+La service role se usa únicamente dentro del proceso del SFU para comprobar
+identidad y pertenencia. Nunca se configura con `VITE_`, nunca se envía al
+navegador y nunca se registra.
 
 ---
 
@@ -190,7 +226,7 @@ handshake.
 | Archivo                          | Qué es                                        |
 | -------------------------------- | --------------------------------------------- |
 | `server/sfu.mjs`                 | Servidor: salas, reenvío, mute, ping           |
-| `scripts/test-sfu.mjs`           | 12 pruebas contra sockets reales               |
+| `scripts/test-sfu.mjs`           | Pruebas contra sockets reales y autorizador aislado |
 | `src/app/lib/sfu.ts`             | Cliente: conexión, mensajes, latencia          |
 | `src/app/lib/sfu.test.ts`        | Pruebas del cliente y del adaptador            |
 | `src/app/lib/voice.ts`           | Elige transporte y negocia (SFU o malla)       |

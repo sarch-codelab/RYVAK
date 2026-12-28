@@ -23,7 +23,38 @@ import chromium from '@sparticuz/chromium';
 import puppeteer from 'puppeteer-core';
 
 const CACHE_MS = 10 * 60 * 1000;
-let cache = null;
+
+/**
+ * Obtiene un origen de una configuración de despliegue, nunca de una petición.
+ *
+ * `Host` es un encabezado que el cliente puede falsificar. Si se usara para
+ * Puppeteer, un visitante podría hacer que la función navegara a otro destino.
+ * Primero se respeta el valor explícito; los dos siguientes son variables de
+ * entorno de confianza que Vercel rellena para el proyecto o el despliegue.
+ */
+export function resolvePerformanceOrigin(env = process.env) {
+  const raw = [
+    env.RYVAK_PERFORMANCE_ORIGIN,
+    env.VERCEL_PROJECT_PRODUCTION_URL,
+    env.VERCEL_URL,
+  ].find((value) => typeof value === 'string' && value.trim());
+  if (!raw) return null;
+
+  try {
+    const source = raw.trim();
+    const url = new URL(/^https?:\/\//i.test(source) ? source : `https://${source}`);
+    const localDevelopment =
+      env.NODE_ENV === 'development' &&
+      url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+
+    if (url.username || url.password || (!localDevelopment && url.protocol !== 'https:'))
+      return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
 
 const run = async (origin) => {
   const executablePath = await chromium.executablePath();
@@ -62,7 +93,9 @@ const run = async (origin) => {
           document.querySelector('main, [role="main"]') ||
           document.querySelector('[data-app-ready]') ||
           // Pantalla de acceso: el campo de correo o el botón de entrar.
-          document.querySelector('input[type="email"], input[autocomplete="username"], button[type="submit"]'),
+          document.querySelector(
+            'input[type="email"], input[autocomplete="username"], button[type="submit"]',
+          ),
         { timeout: 30000 },
       );
       const interactiveMs = Date.now() - started;
@@ -93,7 +126,9 @@ const run = async (origin) => {
         const entries = performance.getEntriesByType('resource');
         return {
           count: entries.length,
-          bytes: Math.round(entries.reduce((total, entry) => total + (entry.transferSize || 0), 0) / 1024),
+          bytes: Math.round(
+            entries.reduce((total, entry) => total + (entry.transferSize || 0), 0) / 1024,
+          ),
         };
       });
 
@@ -117,35 +152,79 @@ const run = async (origin) => {
   }
 };
 
-export default async function handler(req, res) {
-  res.setHeader('cache-control', 's-maxage=600, stale-while-revalidate=60');
-  if (cache && Date.now() - cache.at < CACHE_MS) {
-    res.status(200).json({ ...cache.value, cached: true });
-    return;
-  }
+/**
+ * Construye el handler con caché y trabajo en vuelo propios de una instancia.
+ *
+ * Si veinte usuarios llegan cuando expira la caché, todos esperan la misma
+ * medición: se abre un solo Chromium en lugar de veinte. El CDN conserva la
+ * respuesta entre instancias durante diez minutos mediante `s-maxage`.
+ */
+export function createPerformanceHandler({
+  env = process.env,
+  measure = run,
+  now = () => Date.now(),
+} = {}) {
+  let cache = null;
+  let pending = null;
 
-  // Contra sí mismo: el origen de esta misma función, evitando bucles con el
-  // dominio de producción si algún día hay dominios propios.
-  const origin =
-    process.env.VERCEL_PROJECT_PRODUCTION_URL
-      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-      : `https://${req.headers.host}`;
+  const payload = (value, cached) => ({
+    ...value,
+    cached,
+    measuredAt: new Date(now()).toISOString(),
+    runtime: process.version,
+    /** Avisos para que nadie lea de más. */
+    notes: [
+      'Chromium real en Vercel, sin throttling de CPU ni de red.',
+      'jsHeapMb es el heap de JavaScript del motor, no la RAM del proceso.',
+      'interactiveMs = de la petición al primer elemento con el que se puede interactuar.',
+    ],
+  });
 
-  try {
-    const value = await run(origin);
-    cache = { at: Date.now(), value };
-    res.status(200).json({
-      ...value,
-      measuredAt: new Date().toISOString(),
-      runtime: process.version,
-      /** Avisos para que nadie lea de más. */
-      notes: [
-        'Chromium real en Vercel, sin throttling de CPU ni de red.',
-        'jsHeapMb es el heap de JavaScript del motor, no la RAM del proceso.',
-        'interactiveMs = de la petición al primer elemento con el que se puede interactuar.',
-      ],
-    });
-  } catch (error) {
-    res.status(500).json({ error: error instanceof Error ? error.message : 'Falló la medición' });
-  }
+  return async function handler(req, res) {
+    if (req.method && req.method !== 'GET') {
+      res.setHeader('cache-control', 'no-store');
+      res.setHeader('allow', 'GET');
+      res.status(405).json({ error: 'Método no permitido' });
+      return;
+    }
+
+    // Se mide solo un origen configurado por el despliegue, nunca req.headers.host.
+    const origin = resolvePerformanceOrigin(env);
+    if (!origin) {
+      res.setHeader('cache-control', 'no-store');
+      res.status(503).json({
+        error: 'La medición no está configurada. Define RYVAK_PERFORMANCE_ORIGIN en el despliegue.',
+      });
+      return;
+    }
+
+    res.setHeader('cache-control', 's-maxage=600, stale-while-revalidate=60');
+    if (cache && now() - cache.at < CACHE_MS) {
+      res.status(200).json(payload(cache.value, true));
+      return;
+    }
+
+    if (!pending) {
+      pending = Promise.resolve()
+        .then(() => measure(origin))
+        .then((value) => {
+          cache = { at: now(), value };
+          return value;
+        })
+        .finally(() => {
+          pending = null;
+        });
+    }
+
+    try {
+      const value = await pending;
+      // Puede haber compartido una medición en vuelo, pero no es un resultado
+      // viejo de caché: representa el mismo recorrido recién ejecutado.
+      res.status(200).json(payload(value, false));
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Falló la medición' });
+    }
+  };
 }
+
+export default createPerformanceHandler();

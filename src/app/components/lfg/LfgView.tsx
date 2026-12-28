@@ -256,13 +256,13 @@ function LfgCard({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-(--app-text)/60 mt-1 flex items-center gap-1">
+              <div className="text-xs text-(--app-text)/60 mt-1 flex items-center gap-1">
                 <Avatar initials={post.authorName.slice(0, 2).toUpperCase()} name={post.authorName} size={16} />
                 {post.authorName}
                 <span className="text-(--app-text)/30">·</span>
                 <Clock className="w-3 h-3" aria-hidden />
                 {when}
-              </p>
+              </div>
             </div>
 
             <div className="text-right flex-shrink-0">

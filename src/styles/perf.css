@@ -1,17 +1,17 @@
 /* ==========================================================================
    Modo de rendimiento
    --------------------------------------------------------------------------
-   El atributo `data-perf="max"` lo pone `lib/perf.ts` en <html> antes del
+   El atributo `data-perf="performance"` lo pone `lib/perf.ts` en <html> antes del
    primer render. Aquí se apaga todo lo que cuesta frames.
 
    Regla: no se oculta información ni se rompe la accesibilidad. Solo se
    quitan capas decorativas, blur y transiciones.
    ========================================================================== */
 
-/* ---------------------------- modo liviano ------------------------------- */
-html[data-perf='max'] *,
-html[data-perf='max'] *::before,
-html[data-perf='max'] *::after {
+/* ---------------------------- modo de alto rendimiento ------------------------------- */
+html[data-perf='performance'] *,
+html[data-perf='performance'] *::before,
+html[data-perf='performance'] *::after {
   /* backdrop-filter es el mayor ladrón de FPS en GPUs integradas. */
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -24,25 +24,25 @@ html[data-perf='max'] *::after {
 }
 
 /* Se conservan los degradados de acento, pero sin capas de desenfoque. */
-html[data-perf='max'] .perf-blur,
-html[data-perf='max'] [class*='blur-2xl'],
-html[data-perf='max'] [class*='blur-3xl'] {
+html[data-perf='performance'] .perf-blur,
+html[data-perf='performance'] [class*='blur-2xl'],
+html[data-perf='performance'] [class*='blur-3xl'] {
   display: none !important;
 }
 
 /* Las imágenes decorativas grandes no se descargan ni se pintan. */
-html[data-perf='max'] .perf-decoration {
+html[data-perf='performance'] .perf-decoration {
   display: none !important;
 }
 
 /* El foco visible SÍ se mantiene: es accesibilidad, no decoración. */
-html[data-perf='max'] *:focus-visible {
+html[data-perf='performance'] *:focus-visible {
   outline: 2px solid #a3f51e !important;
   outline-offset: 2px !important;
 }
 
-/* ---------------------------- modo equilibrado --------------------------- */
-html[data-perf='balanced'] {
+/* ---------------------------- modo normal --------------------------- */
+html[data-perf='normal'] {
   /* Nada especial: la estética completa. El único límite es el presupuesto
      de render de las listas, que se aplica en el componente. */
 }
@@ -92,6 +92,6 @@ html[data-perf='balanced'] {
   will-change: transform;
 }
 
-html[data-perf='max'] .perf-layer {
+html[data-perf='performance'] .perf-layer {
   will-change: auto;
 }

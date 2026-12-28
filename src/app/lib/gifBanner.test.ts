@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { isAnimatedGif } from './profile';
-// @ts-expect-error — el endpoint es JS de Vercel, sin tipos propios.
 import { findGifUrl, firstGifFrame, pinimgGifCandidates, stripExif } from '../../../api/imagen.js';
 
 /**
@@ -105,6 +104,7 @@ describe('GIF animado', () => {
     const full = twoFrameGif();
     const reduced = firstGifFrame(Buffer.from(full));
     expect(reduced).not.toBeNull();
+    if (!reduced) throw new Error('El GIF válido debe conservar su primer fotograma');
     expect(reduced.length).toBeLessThan(full.length);
     // Sigue siendo un GIF válido y termina donde debe.
     expect(reduced.subarray(0, 6).toString('latin1')).toBe('GIF89a');

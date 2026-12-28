@@ -99,7 +99,7 @@ export function isSfuConfigured(): boolean {
  * Conexión con el SFU.
  *
  * Uso:
- *   const sfu = new SfuConnection(url, roomId, name, handlers);
+ *   const sfu = new SfuConnection(url, roomId, accessToken, handlers);
  *   await sfu.connect();
  *   // ... al salir
  *   sfu.close();
@@ -109,17 +109,18 @@ export class SfuConnection {
   private handlers: SfuHandlers;
   private url: string;
   private roomId: string;
-  private name: string;
+  /** JWT de Supabase: solo viaja en el primer mensaje, nunca como query string. */
+  private accessToken: string;
   private pingTimer: number | undefined;
   private pingSentAt = 0;
   /** Latencia medida por ping/pong, en ms. */
   latencyMs: number | null = null;
   peerId: string | null = null;
 
-  constructor(url: string, roomId: string, name: string, handlers: SfuHandlers = {}) {
+  constructor(url: string, roomId: string, accessToken: string, handlers: SfuHandlers = {}) {
     this.url = url;
     this.roomId = roomId;
-    this.name = name;
+    this.accessToken = accessToken;
     this.handlers = handlers;
   }
 
@@ -129,8 +130,10 @@ export class SfuConnection {
       let settled = false;
 
       try {
-        const query = new URLSearchParams({ room: this.roomId, name: this.name });
-        this.ws = new WebSocket(`${this.url}/?${query.toString()}`);
+        // La URL no incluye sala, nombre ni token: los proxies suelen guardar
+        // las query strings. El primer mensaje viaja dentro de WSS y el
+        // servidor no crea la sala hasta validar el JWT y la membresía.
+        this.ws = new WebSocket(`${this.url}/`);
       } catch (error) {
         reject(error instanceof Error ? error : new Error('URL de SFU inválida'));
         return;
@@ -150,7 +153,7 @@ export class SfuConnection {
 
       this.ws.onopen = () => {
         this.handlers.onSocketState?.('open');
-        this.startPing();
+        this.send({ type: 'auth', roomId: this.roomId, accessToken: this.accessToken });
       };
 
       this.ws.onmessage = (event) => {
@@ -186,6 +189,7 @@ export class SfuConnection {
       case 'welcome':
         this.peerId = msg.peerId;
         this.handlers.onWelcome?.(msg.peerId, msg.peers);
+        this.startPing();
         onWelcome(msg.peerId);
         break;
       case 'peers':
@@ -218,7 +222,19 @@ export class SfuConnection {
         break;
       case 'error':
         this.handlers.onError?.(msg.code, msg.max);
-        if (msg.code === 'room-full' || msg.code === 'server-shutdown') {
+        if (
+          [
+            'room-full',
+            'server-shutdown',
+            'unauthorized',
+            'forbidden',
+            'invalid-room',
+            'authentication-required',
+            'auth-timeout',
+            'auth-unavailable',
+            'origin-not-allowed',
+          ].includes(msg.code)
+        ) {
           settle(() => reject(new Error(`SFU: ${msg.code}`)));
         }
         break;
@@ -307,7 +323,11 @@ export function toSfuSignal(signal: VoiceSignal): {
 }
 
 /** Mensaje de diagnóstico para la UI. */
-export function sfuStatusLabel(configured: boolean, connected: boolean, latency: number | null): string {
+export function sfuStatusLabel(
+  configured: boolean,
+  connected: boolean,
+  latency: number | null,
+): string {
   if (!configured) return 'Malla P2P (sin SFU)';
   if (!connected) return 'SFU desconectado';
   return latency !== null ? `SFU · ${latency} ms` : 'SFU conectado';

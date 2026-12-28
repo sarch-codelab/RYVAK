@@ -1,101 +1,92 @@
 # Marca RYVAK
 
-Cómo está construido el logo y por qué, para que cualquier cambio futuro no
-rompa la coherencia.
+Cómo se conserva el logo para que cualquier cambio futuro no rompa su
+identidad ni introduzca una segunda versión del trazado.
 
 ---
 
 ## El logo
 
-El diseño original es un PNG de 1200×164 con la palabra **RYVAK** en una
-tipografía geométrica ancha, de esquinas vivas, con un triángulo verde ácido
-dentro de la **A**.
+El wordmark de **RYVAK** tiene dos piezas con color propio:
 
-Tiene dos piezas con color propio:
+| Pieza             | Color                 | Hereda color        |
+| ----------------- | --------------------- | ------------------- |
+| Letras            | gris claro            | Sí (`currentColor`) |
+| Triángulo de la A | verde ácido `#A3F51E` | No, fijo            |
 
-| Pieza | Color | Hereda color |
-| --- | --- | --- |
-| Letras | gris claro | Sí (`currentColor`) |
-| Triángulo de la A | verde ácido `#A3F51E` | No, fijo |
+La proporción del lienzo es 1200×164 (7.3:1). El símbolo puede funcionar sin
+el nombre, pero el wordmark no se sustituye por una tipografía parecida.
 
-## Por qué está vectorizado
+## Fuente canónica
 
-El PNG se ve aceptable a 1200 px y borroso a 30 px, que es justo el tamaño de
-la barra de navegación. En pantallas retina, peor. Además pesa 136 KB, más que
-toda la landing junta.
+`src/assets/brand/wordmark.svg` es la fuente de verdad del wordmark. Contiene
+los trazados vectoriales finales, se ve nítido a cualquier tamaño y permite
+que las letras hereden el color del contenedor.
 
-`src/assets/brand/wordmark.svg` es el mismo logo trazado a curvas: **5.4 KB**,
-nítido a cualquier tamaño y recoloreable con CSS.
-
-## Cómo está hecho
-
-`scripts/trace-logo.mjs` reproduce el proceso:
-
-1. **Separar las piezas.** El triángulo ocupa un rectángulo conocido
-   (`x 789..872, y 108..164`) y dentro de él el canal rojo es casi cero, porque
-   el verde tiene R bajo. Así se separa por geometría y canal, no por umbral de
-   tono, que cambiaría con cada recompresión.
-2. **Trazar** cada pieza con potrace. `alphaMax: 1` mantiene las esquinas
-   rectas: es una tipografía geométrica, no redondeada.
-3. **Unir** ambas en un SVG con el mismo `viewBox` del original, con el
-   triángulo en `currentColor`-exento y desplazado a su sitio.
+`src/app/components/brand/wordmarkPaths.ts` se genera desde ese SVG para
+incrustar los mismos paths en React sin una petición adicional:
 
 ```bash
-npm run trace:logo
+npm run gen:logo
+# alias equivalente
+npm run logo
 ```
 
-### Trampa 1: la polaridad (la que de verdad rompe el logo)
+El PNG `src/assets/brand/wordmark.png` se conserva como referencia visual del
+arte original; no participa en la aplicación ni es la fuente de generación.
+El proyecto dejó de rasterizarlo durante el desarrollo: hacerlo requería una
+cadena de dependencias sin una actualización segura disponible. Mantener el
+SVG revisado como fuente canónica elimina esa dependencia sin cambiar el logo
+que se entrega.
 
-Potrace traza los píxeles **oscuros** de la imagen que recibe. Las máscaras de
-ImageMagick se construyen con el motivo en blanco sobre negro, así que hay que
-**negarlas antes de trazar**. Si se olvida, potrace traza el marco completo y
-las letras quedan como agujeros: al pintarlo del color del texto sale un
-rectángulo macizo.
+## Contrato del SVG
 
-Lo peligroso es que sobre un fondo oscuro ese resultado **parece** el logo
-(letras claras sobre negro). Solo se descubre renderizando sobre un color
-chillón o muestreando píxeles. Por eso el script se autoverifica: renderiza el
-SVG, mira seis píxeles conocidos y aborta con código 1 si no coinciden.
+Para que el generador y la aplicación puedan consumir el archivo, el SVG debe
+conservar:
 
-```bash
-npm run trace:logo     # incluye la verificación
-RYVAK_SKIP_VERIFY=1 node scripts/trace-logo.mjs   # solo si sabes lo que haces
-```
+- un path de letras con `fill="currentColor"`;
+- un path del triángulo con `fill="#A3F51E"`;
+- `transform="translate(x y)"` en el path del triángulo para colocarlo dentro
+  del lienzo;
+- `fill-rule="evenodd"` en ambos paths, para preservar los huecos interiores
+  de las letras.
 
-### Trampa 2: `fill-rule="evenodd"` también es obligatorio
+El generador lee la posición real de `translate(x y)`, así que no hay que
+editar coordenadas TypeScript a mano. Si falta una de esas piezas, termina con
+error en lugar de producir un logo incompleto.
 
-El contorno exterior que emite potrace cubre la máscara entera. Con el relleno
-por defecto (`nonzero`) esa silueta tapa los agujeros y el logo sale como un
-bloque. Las dos trampas juntas fueron el fallo original: el `evenodd` disimulaba
-la polaridad invertida, así que el SVG parecía bien y estaba doblemente mal.
+## Comprobaciones que evitan regresiones
+
+- `npm run gen:logo` rechaza el viejo trazado invertido que pintaba un marco
+  completo con las letras como huecos.
+- `src/app/components/brand/logo.test.ts` comprueba que los paths usados por
+  React coinciden carácter por carácter con `wordmark.svg` y que el trazado no
+  es el marco invertido.
 
 ## Dónde se usa
 
-| Sitio | Forma | Por qué |
-| --- | --- | --- |
-| Nav de la landing | SVG inline | Hereda `currentColor`, cambia con el tema |
-| Footer de la landing | SVG inline | Igual, a 16 px |
-| App: `LogoWordmark` | SVG inline en React | Un solo elemento, sin petición extra |
-| App: `LogoMark` | PNG | Es el símbolo; ya está en 192/512 px |
-| Iconos PWA | PNG | Requisito del manifiesto |
+| Sitio                      | Forma               | Por qué                                       |
+| -------------------------- | ------------------- | --------------------------------------------- |
+| Nav y footer de la landing | SVG inline          | Hereda `currentColor`, cambia con el tema     |
+| App: `LogoWordmark`        | SVG inline en React | Un solo elemento, sin petición extra          |
+| App: `LogoMark`            | PNG                 | Es el símbolo; ya existe en tamaños adecuados |
+| Iconos PWA                 | PNG                 | Requisito del manifiesto                      |
 
 ## Reglas
 
-- **No escribir "RYVAK" con Space Grotesk** para representar el logo. Se
-  parecía, pero no era el logo. Space Grotesk es la tipografía de la interfaz,
-  no del logotipo.
-- **No deformar**: la proporción es 1200:164 (7.3:1). El CSS usa
-  `width: auto` con `height` fijo.
-- **El símbolo funciona sin el nombre** (requisito de identidad). Por eso
-  `LogoMark` nunca lleva texto pegado.
-- **El triángulo nunca cambia de color.** Es el acento de la marca.
+- **No escribir “RYVAK” con Space Grotesk** para representar el logo. Esa es
+  la tipografía de la interfaz, no la del logotipo.
+- **No deformar**: el CSS usa `width: auto` con una altura fija.
+- **El símbolo funciona sin el nombre**. Por eso `LogoMark` nunca lleva texto
+  pegado.
+- **El triángulo no cambia de color.** Es el acento de la marca.
 
 ## Si el logo cambia
 
-El usuario avisó que el logo podría cambiar. Para reemplazarlo:
-
-1. Guardar el PNG nuevo en `src/assets/brand/wordmark.png`.
-2. Ajustar el rectángulo `TRI` al principio de `scripts/trace-logo.mjs` si el
-   triángulo se movió.
-3. `npm run trace:logo`.
-4. Verificar que el SVG se vea bien **sobre fondo oscuro** antes de commitear.
+1. Exportar o crear el nuevo vector y reemplazar
+   `src/assets/brand/wordmark.svg`.
+2. Mantener el contrato de los dos paths descrito arriba. Ajustar el
+   `translate(x y)` del triángulo en el SVG si se movió.
+3. Ejecutar `npm run logo` para actualizar `wordmarkPaths.ts`.
+4. Ejecutar `npm test` y comprobar el logo sobre fondos claro y oscuro antes
+   de commitear.

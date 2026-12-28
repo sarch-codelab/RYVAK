@@ -56,11 +56,14 @@ describe('navegación a las secciones del producto', () => {
     expect(screen.getByRole('radiogroup', { name: 'Política de mensajes directos' })).toBeInTheDocument();
   });
 
-  it('la ruta #/rendimiento permite medir', async () => {
+  it('la ruta #/rendimiento permite medir y elegir los tres perfiles', async () => {
     window.location.hash = '#/rendimiento';
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Rendimiento' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Medir rendimiento ahora/ })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Máxima potencia/ })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Normal/ })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Alto rendimiento/ })).toBeInTheDocument();
   });
 
   it('sin backend, ajustes explica que la cuenta necesita servidor', async () => {
@@ -109,6 +112,16 @@ describe('buscar grupo: crear y unirse', () => {
     fireEvent.click(screen.getByRole('button', { name: 'CS2' }));
     expect(await screen.findByText(/Necesitamos AWP/)).toBeInTheDocument();
     expect(screen.queryByText(/Ranked tranquilo/)).not.toBeInTheDocument();
+  });
+
+  it('la ficha LFG no anida el avatar de autor dentro de un párrafo', async () => {
+    window.location.hash = '#/lfg';
+    render(<App />);
+
+    const note = await screen.findByText(/Ranked tranquilo/);
+    const card = note.closest('li');
+    expect(card).not.toBeNull();
+    expect(card?.querySelector('p div')).toBeNull();
   });
 });
 

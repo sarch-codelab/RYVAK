@@ -102,8 +102,10 @@ configurable (apágala en shooters), cambio de dispositivo en caliente y, en el
 panel, la lista de participantes con quién está hablando.
 
 El micrófono y el medidor funcionan **sin backend**. Para hablar entre dos
-personas por malla hace falta ejecutar también `supabase/voice.sql`. Para el
-SFU, `npm run sfu`.
+personas por malla hace falta ejecutar también `supabase/voice.sql`. El SFU
+requiere además `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y
+`SFU_ALLOWED_ORIGINS` en su propio host; consulta **[SFU.md](./SFU.md)** antes
+de ejecutar `npm run sfu`.
 
 - **[VOZ.md](./VOZ.md)** — malla: señalización, STUN/TURN, ajustes de gamer.
 - **[SFU.md](./SFU.md)** — SFU: protocolo, despliegue, qué falta.
@@ -181,8 +183,8 @@ npm run dev          # http://localhost:5173
 | `npm test` | Tests con Vitest |
 | `npm run build:standalone` | Genera `preview.html` (un solo archivo, abre con doble clic) |
 | `npm run serve` | Sirve `dist/` como en producción: landing en `/`, app en `/app/` |
-| `npm run sfu` | Servidor de voz SFU en `:8787` |
-| `npm run test:sfu` | 12 pruebas del SFU con sockets reales |
+| `npm run sfu` | Servidor de voz autenticado en `:8787` (requiere configuración privada) |
+| `npm run test:sfu` | Pruebas del SFU con sockets reales y autorizador aislado |
 | `npm run generate:audio` | Regenera las pistas WAV del reproductor |
 
 ## 🏗️ Arquitectura
