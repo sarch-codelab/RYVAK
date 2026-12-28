@@ -73,6 +73,8 @@ export interface Server {
   description?: string | null;
   /** Viene de Supabase (no del estado sembrado en el navegador). */
   isRemote?: boolean;
+  /** Quién es el dueño del espacio. Solo el dueño gasta el cupo de servidor gratuito. */
+  ownerId?: string | null;
   /**
    * Cualquier persona con el enlace de invitación puede entrar. Se muestra en
    * los ajustes del espacio porque «público» no significa «sin invitación»:

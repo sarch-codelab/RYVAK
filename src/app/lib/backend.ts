@@ -797,6 +797,23 @@ async function joinAsOwner(
  * registro deja un espacio real en la base en vez de un estado inventado que
  * luego no coincide con nada.
  */
+const SPACE_LIMIT_MESSAGE =
+  'Tu cuenta ya tiene su servidor gratuito. Solo se permite un servidor por cuenta.';
+
+/** ¿La cuenta ya es dueña de algún espacio? Se comprueba antes de insertar. */
+async function ownsSpace(
+  client: Awaited<ReturnType<typeof getClient>>,
+  userId: string,
+): Promise<BackendResult<boolean>> {
+  if (!client) return fail('Modo local');
+  const { count, error } = await client
+    .from('nx_spaces')
+    .select('id', { count: 'exact', head: true })
+    .eq('owner_id', userId);
+  if (error) return fail(messageOf(error));
+  return ok((count ?? 0) > 0);
+}
+
 export async function createSpaceWithChannels(input: {
   name: string;
   icon: string;
@@ -808,6 +825,10 @@ export async function createSpaceWithChannels(input: {
 
   const session = await currentSession();
   if (!session) return fail('Sin sesión');
+
+  const owned = await ownsSpace(client, session.id);
+  if (!owned.ok) return fail(owned.error);
+  if (owned.data) return fail(SPACE_LIMIT_MESSAGE);
 
   const slug =
     input.name
@@ -907,6 +928,10 @@ export async function createSpace(input: {
 
   const session = await currentSession();
   if (!session) return fail('Sin sesión');
+
+  const owned = await ownsSpace(client, session.id);
+  if (!owned.ok) return fail(owned.error);
+  if (owned.data) return fail(SPACE_LIMIT_MESSAGE);
 
   const slug =
     input.name

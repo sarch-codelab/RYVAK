@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { Server } from '../types';
 import { Modal } from './ui/Modal';
-import { actions, hasBackendSession } from '../store/store';
+import { actions, getRemoteUserId, hasBackendSession } from '../store/store';
 import { LogoMark } from './brand/Logo';
 import { openAppMenu, copyItem } from './ui/AppMenu';
 
@@ -78,6 +78,11 @@ export function ServerSidebar({
 }: ServerSidebarProps) {
   const [railTooltip, setRailTooltip] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [limitOpen, setLimitOpen] = useState(false);
+  // Un usuario = un solo servidor gratuito. Si ya es dueño de uno, el botón "+"
+  // explica la regla en vez de abrir un formulario que la base va a rechazar.
+  const myId = getRemoteUserId();
+  const ownedServer = myId ? (servers.find((srv) => srv.ownerId === myId) ?? null) : null;
   const [newServerDescription, setNewServerDescription] = useState('');
   const [newServerName, setNewServerName] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
@@ -302,7 +307,13 @@ export function ServerSidebar({
       <div className="relative group">
         <button
           type="button"
-          onClick={() => setDialogOpen(true)}
+          onClick={() => {
+            if (ownedServer) {
+              setLimitOpen(true);
+              return;
+            }
+            setDialogOpen(true);
+          }}
           aria-label="Añadir servidor"
           className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-(--app-bg-2) border-2 border-[#A3F51E]/40 flex items-center justify-center hover:bg-[#A3F51E] hover:border-[#A3F51E] hover:rounded-2xl transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
@@ -342,9 +353,11 @@ export function ServerSidebar({
                 const id = actions.createServer(newServerName, newServerDescription);
                 if (!id) {
                   setCreateError(
-                    hasBackendSession()
-                      ? 'No se pudo crear. Inténtalo otra vez.'
-                      : 'Inicia sesión para crear servidores: sin cuenta no hay dónde guardarlos.',
+                    ownedServer
+                      ? 'Tu cuenta ya tiene su servidor gratuito. Solo se permite uno por cuenta.'
+                      : hasBackendSession()
+                        ? 'No se pudo crear. Inténtalo otra vez.'
+                        : 'Inicia sesión para crear servidores: sin cuenta no hay dónde guardarlos.',
                   );
                   return;
                 }
@@ -373,6 +386,10 @@ export function ServerSidebar({
             }}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || !newServerName.trim()) return;
+              if (ownedServer) {
+                setCreateError('Tu cuenta ya tiene su servidor gratuito. Solo se permite uno por cuenta.');
+                return;
+              }
               const id = actions.createServer(newServerName, newServerDescription);
               if (id) {
                 setDialogOpen(false);
@@ -414,6 +431,36 @@ export function ServerSidebar({
             {createError}
           </p>
         )}
+      </Modal>
+
+      <Modal
+        open={limitOpen}
+        onClose={() => setLimitOpen(false)}
+        title="Límite de servidores"
+        footer={
+          <button
+            type="button"
+            onClick={() => setLimitOpen(false)}
+            className="px-4 py-2 rounded-lg bg-[#7C3AED] text-white text-sm font-semibold hover:bg-[#6B2ED6]"
+          >
+            Entendido
+          </button>
+        }
+      >
+        <p className="text-sm text-(--app-text)/80 leading-relaxed">
+          Tu cuenta ya tiene su servidor gratuito
+          {ownedServer ? (
+            <>
+              {' '}
+              (<strong className="text-(--app-text)">{ownedServer.name}</strong>)
+            </>
+          ) : null}
+          .
+        </p>
+        <p className="mt-2 text-sm text-(--app-text)/70 leading-relaxed">
+          Cada usuario puede crear un solo servidor gratuito, para no saturar la app. Puedes seguir
+          usando el tuyo o entrar a otros servidores con una invitación.
+        </p>
       </Modal>
     </nav>
   );

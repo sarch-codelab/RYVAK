@@ -1535,4 +1535,27 @@ drop trigger if exists nx_spaces_guard_owner on public.nx_spaces;
 create trigger nx_spaces_guard_owner before update on public.nx_spaces
   for each row execute function public.nx_spaces_guard_owner();
 
+-- Un usuario = un solo servidor gratuito.
+--
+-- Se cuenta por dueño: entrar por invitación a otros servidores no gasta el
+-- cupo. Va en un trigger para que no dependa solo de la interfaz: dos
+-- pestañas o una llamada directa a la API tampoco pueden crear un segundo.
+create or replace function public.nx_spaces_limit_one_per_owner()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if exists (select 1 from public.nx_spaces where owner_id = new.owner_id) then
+    raise exception 'Cada cuenta puede crear un solo servidor gratuito.' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+revoke all on function public.nx_spaces_limit_one_per_owner() from public;
+drop trigger if exists nx_spaces_limit_one on public.nx_spaces;
+create trigger nx_spaces_limit_one
+  before insert on public.nx_spaces
+  for each row execute function public.nx_spaces_limit_one_per_owner();
+
 alter publication supabase_realtime add table public.nx_friendships;

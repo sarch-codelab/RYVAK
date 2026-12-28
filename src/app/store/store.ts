@@ -380,6 +380,7 @@ export function mergeRemote(input: {
         description: space.description ?? null,
         isPublic: space.isPublic,
         isRemote: true,
+        ownerId: space.ownerId ?? null,
         channels: [] as { id: string; name: string; type: 'text' | 'voice' }[],
       }));
       // Se conservan los canales ya conocidos para no vaciar la barra lateral
@@ -768,6 +769,12 @@ export const actions = {
     if (!clean) return null;
     if (!hasBackendSession()) return null;
 
+    // Regla del producto: un usuario = un solo servidor gratuito. La base
+    // también lo impone con un trigger; esto evita crear un fantasma en la
+    // lista mientras la base lo rechaza.
+    const me = getRemoteUserId();
+    if (me && state.servers.some((srv) => srv.ownerId === me)) return null;
+
     const id = `pending-${Date.now()}`;
     const placeholder: Server = {
       id,
@@ -777,6 +784,7 @@ export const actions = {
       channels: [],
       description: description?.trim() || null,
       isRemote: true,
+      ownerId: me,
     };
     setState((s) => ({ ...s, servers: [...s.servers, placeholder] }));
 
