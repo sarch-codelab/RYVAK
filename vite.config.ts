@@ -34,7 +34,7 @@ function figmaAssetResolver() {
   }
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   /**
    * Base en la raíz a propósito. La landing ocupa `/` y la app `/app/`, pero
    * ambas comparten los mismos assets físicos (bundle, logo, manifest, worker)
@@ -94,14 +94,17 @@ export default defineConfig({
     rollupOptions: {
       output: {
         /**
-         * Un único chunk de JS. El SDK de Supabase se carga con import()
-         * diferido, y sin esta opción Rollup lo separa en su propio archivo:
-         * eso rompe el `preview.html` autónomo (no hay servidor que sirva
-         * "./module-XXX.js"). Con inlineDynamicImports todo viaja junto y el
-         * código sigue siendo perezoso en ejecución, solo no en descarga.
+         * La web normal descarga solo el código que necesita para pintar: por
+         * ejemplo, el SDK de Supabase queda en su propio chunk y se pide al
+         * resolver una sesión. Antes `inlineDynamicImports` lo metía en el
+         * paquete inicial aunque no hubiera backend configurado.
+         *
+         * `preview.html`, en cambio, se abre con `file://` y no puede pedir
+         * chunks hermanos. El modo `standalone` conserva un único archivo para
+         * ese artefacto; no se usa para el despliegue web.
          */
-        inlineDynamicImports: true,
+        inlineDynamicImports: mode === 'standalone',
       },
     },
   },
-})
+}))

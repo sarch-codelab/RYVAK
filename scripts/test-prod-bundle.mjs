@@ -11,7 +11,7 @@
  *
  * Uso: npm run build && node scripts/test-prod-bundle.mjs
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
@@ -31,6 +31,10 @@ if (!jsPath) {
 }
 
 const bundle = readFileSync(join(root, 'dist', jsPath.replace(/^\//, '')), 'utf8');
+const assetsDir = join(root, 'dist', 'assets');
+const deferredBundles = readdirSync(assetsDir)
+  .filter((name) => name.endsWith('.js') && `/assets/${name}` !== jsPath)
+  .map((name) => readFileSync(join(assetsDir, name), 'utf8'));
 
 let pass = 0;
 let fail = 0;
@@ -41,7 +45,22 @@ const check = (name, ok, extra = '') => {
 };
 
 /* -------------------------------------------------------------------------- */
-/* 1. El env de producción no debe activar el proxy de desarrollo             */
+/* 1. El SDK de Supabase no debe engordar la carga inicial                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * La app usa el SDK al resolver una sesión, no para pintar el shell inicial.
+ * `build:standalone` es la excepción deliberada porque se abre desde file://;
+ * este test siempre se ejecuta tras `npm run build`, el artefacto web.
+ */
+check('Supabase está fuera del bundle de entrada', !bundle.includes('GoTrueClient'));
+check(
+  'Supabase conserva un chunk diferido',
+  deferredBundles.some((candidate) => candidate.includes('GoTrueClient')),
+);
+
+/* -------------------------------------------------------------------------- */
+/* 2. El env de producción no debe activar el proxy de desarrollo             */
 /* -------------------------------------------------------------------------- */
 
 const envMatch = bundle.match(/VITE_SFU_URL:\s*"([^"]*)"/);

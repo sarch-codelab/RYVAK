@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/postbuild-landing.mjs",
     "build:fast": "vite build && node scripts/postbuild-landing.mjs",
-    "build:standalone": "vite build && node scripts/build-standalone.mjs",
+    "build:standalone": "vite build --mode standalone && node scripts/build-standalone.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"scripts/*.mjs\"",
