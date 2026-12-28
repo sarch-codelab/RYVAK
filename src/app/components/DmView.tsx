@@ -1,11 +1,12 @@
 import { useCallback } from 'react';
-import { ArrowLeft, Music, Phone, Video } from 'lucide-react';
+import { ArrowLeft, Music, Phone } from 'lucide-react';
 import type { Message, User } from '../types';
 import { actions, useAppState } from '../store/store';
 import { Avatar } from './Avatar';
 import { MessageList } from './chat/MessageList';
 import { IconButton } from './ui/IconButton';
 import { addFriend } from '../lib/friends';
+import { startDmCall, useDmCallState } from '../lib/dmCall';
 
 interface DmViewProps {
   conversationId: string;
@@ -60,6 +61,7 @@ export function DmView({
    * que no esté ya en la lista ni con una solicitud en curso.
    */
   const me = useAppState();
+  const call = useDmCallState();
   const isRealDm = conversationId.startsWith('dm:');
   const friendId = user.id;
   const canAddFriend =
@@ -98,12 +100,22 @@ export function DmView({
               Añadir amigo
             </button>
           )}
-          <IconButton label={`Llamar a ${user.name}`} title="Llamada de voz (requiere WebRTC)">
-            <Phone className="w-5 h-5" aria-hidden />
-          </IconButton>
-          <IconButton label={`Videollamar a ${user.name}`} title="Videollamada (requiere WebRTC)" className="hidden sm:inline-flex">
-            <Video className="w-5 h-5" aria-hidden />
-          </IconButton>
+          {/*
+            Antes estos botones no tenían `onClick`: se pulsaban y no pasaba
+            nada. Ahora abren una llamada de voz real en la sala de la
+            conversación y avisan al otro usuario. La videollamada no existe
+            todavía; un botón que no hace nada es peor que no tenerlo.
+          */}
+          {isRealDm && (
+            <IconButton
+              label={`Llamar a ${user.name}`}
+              title={`Llamar a ${user.name}`}
+              active={call.active?.conversationId === conversationId}
+              onClick={() => startDmCall(conversationId, user)}
+            >
+              <Phone className="w-5 h-5" aria-hidden />
+            </IconButton>
+          )}
           <IconButton label="Reproductor de música" active={musicVisible} onClick={onToggleMusic}>
             <Music className="w-5 h-5" aria-hidden />
           </IconButton>

@@ -7,6 +7,8 @@
  * en vez de quedarse colgada.
  */
 
+import { APP_NAME } from './brand';
+
 export interface Track {
   id: string;
   title: string;
@@ -15,18 +17,20 @@ export interface Track {
   duration: number;
 }
 
+// Las pistas son archivos propios del proyecto (`public/audio/*.wav`); el
+// artista es la app, no un grupo inventado.
 export const TRACKS: Track[] = [
   {
     id: 'aurora-drift',
     title: 'Aurora Drift',
-    artist: 'Nebula Waves',
+    artist: APP_NAME,
     src: '/audio/aurora-drift.wav',
     duration: 180,
   },
   {
     id: 'midnight-circuit',
     title: 'Midnight Circuit',
-    artist: 'Synth Collective',
+    artist: APP_NAME,
     src: '/audio/midnight-circuit.wav',
     duration: 180,
   },

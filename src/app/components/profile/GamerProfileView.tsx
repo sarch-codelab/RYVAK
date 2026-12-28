@@ -21,13 +21,15 @@ export function GamerProfileView({ name }: { name: string }) {
     patch({ roles: has ? profile.roles.filter((r) => r !== role) : [...profile.roles, role] });
   };
 
+  // Solo cuenta lo que el usuario rellenó: la región y el horario «cualquiera»
+  // son valores de partida y no deberían dar porcentaje gratis.
   const completion = [
     profile.mainGame,
     profile.rank,
     profile.roles.length > 0,
-    profile.region,
-    profile.schedule,
+    profile.schedule !== 'any',
     profile.bio.length > 10,
+    profile.lookingForTeam,
   ].filter(Boolean).length;
   const percent = Math.round((completion / 6) * 100);
 
@@ -59,8 +61,13 @@ export function GamerProfileView({ name }: { name: string }) {
               </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              <Badge color="#FF4655">{GAMES.find((g) => g.id === profile.mainGame)?.name ?? 'Juego'}</Badge>
+              {profile.mainGame && (
+                <Badge color="#FF4655">{GAMES.find((g) => g.id === profile.mainGame)?.name ?? profile.mainGame}</Badge>
+              )}
               {profile.rank && <Badge color="#F5B324">{profile.rank}</Badge>}
+              {!profile.mainGame && !profile.rank && profile.roles.length === 0 && (
+                <span className="text-xs text-(--app-text)/50">Aún no has elegido juego ni rango</span>
+              )}
               {profile.roles.map((r) => (
                 <Badge key={r} color="#7C3AED">{r}</Badge>
               ))}

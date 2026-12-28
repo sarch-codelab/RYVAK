@@ -312,3 +312,36 @@ h1, h2, h3, .font-display {
     animation-duration: 300ms;
   }
 }
+
+/* ==========================================================================
+   iPhone / Safari móvil
+   --------------------------------------------------------------------------
+   Fallos reales en iPhone:
+   - Un input con letra menor de 16 px hace que Safari amplíe la página al
+     tocarlo y luego no vuelva a su sitio. En móvil se fuerza 16 px.
+   - El rebote elástico del documento mueve toda la app y deja ver huecos
+     negros; se corta con `overscroll-behavior`.
+   - El toque doble hace zoom en botones; `touch-action: manipulation` lo
+     quita sin desactivar el pellizco.
+   ========================================================================== */
+html,
+body {
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+button,
+a,
+input,
+textarea,
+select {
+  touch-action: manipulation;
+}
+
+@media (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}

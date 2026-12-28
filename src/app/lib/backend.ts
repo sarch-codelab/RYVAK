@@ -1797,6 +1797,55 @@ export async function sendVoiceSignal(signal: {
 }
 
 /**
+ * Escucha TODAS las señales dirigidas a mí, sin filtrar por sala.
+ *
+ * Hace falta para el aviso de llamada de un mensaje directo: quien recibe la
+ * llamada todavía no está en ninguna sala de voz, así que no puede escuchar
+ * por sala. El filtro de la base (`to_user = auth.uid()`) deja pasar solo las
+ * mías.
+ */
+export async function subscribeIncomingVoiceSignals(
+  userId: string,
+  handler: (signal: {
+    roomId: string;
+    fromUser: string;
+    toUser: string;
+    kind: string;
+    payload: unknown;
+  }) => void,
+): Promise<() => void> {
+  const client = await getClient();
+  if (!client) return () => undefined;
+
+  const channel = client
+    .channel(`voice-incoming:${userId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'nx_voice_signals',
+        filter: `to_user=eq.${userId}`,
+      },
+      (payload) => {
+        const row = payload.new as VoiceSignalRow;
+        handler({
+          roomId: row.room_id,
+          fromUser: row.from_user,
+          toUser: row.to_user,
+          kind: row.kind,
+          payload: row.payload,
+        });
+      },
+    )
+    .subscribe();
+
+  return () => {
+    void client.removeChannel(channel);
+  };
+}
+
+/**
  * Escucha las señales dirigidas a mí en una sala.
  * Devuelve la función de limpieza.
  */

@@ -339,10 +339,10 @@ function LfgCard({
 
 function CreateLfgDialog({ me, onClose }: { me: { name: string; handle: string; accent: string }; onClose: () => void }) {
   const social = useSocialState();
-  const [game, setGame] = useState(social.profile.mainGame);
+  const [game, setGame] = useState(social.profile.mainGame || GAMES[0].id);
   const [region, setRegion] = useState<Region>(social.profile.region);
   const [rank, setRank] = useState(social.profile.rank);
-  const [slots, setSlots] = useState(gameInfo(social.profile.mainGame).teamSize);
+  const [slots, setSlots] = useState(gameInfo(social.profile.mainGame || GAMES[0].id).teamSize);
   const [roles, setRoles] = useState('');
   const [note, setNote] = useState('');
   const [startsIn, setStartsIn] = useState(30);

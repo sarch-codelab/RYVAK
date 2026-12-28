@@ -45,8 +45,10 @@ interface ServerSidebarProps {
  *
  * Tenía `rounded-r-full`, que redondea **sólo** el lado derecho. Como la barra
  * va pegada al borde izquierdo de la pantalla, el lado izquierdo quedaba plano
- * y se veía como un rectángulo pegado a un icono circular. Se separa 6 px del
- * borde y se redondea por los dos lados: una pastilla, como en Discord.
+ * y se veía como un rectángulo pegado a un icono circular. Ahora es una
+ * pastilla redondeada **fuera** del botón: `left-1.5` la metía dentro del
+ * círculo y se veía como una línea blanca atravesando la «M». Va en el margen
+ * izquierdo del rail, entre el borde y el icono.
  *
  * La altura acompaña al icono: el elemento activo se convierte en `rounded-2xl`
  * (cuadrado redondeado), así que el indicador crece con él; en reposo es una
@@ -56,8 +58,8 @@ function RailIndicator({ active, square }: { active: boolean; square: boolean })
   return (
     <span
       aria-hidden
-      className={`absolute left-1.5 top-1/2 -translate-y-1/2 w-[3px] rounded-full bg-white transition-all duration-200 ${
-        active ? (square ? 'h-10' : 'h-5') : 'h-2 opacity-0 group-hover:opacity-70'
+      className={`absolute -left-1 top-1/2 -translate-y-1/2 w-[3px] rounded-full bg-white transition-all duration-200 ${
+        active ? (square ? 'h-9' : 'h-5') : 'h-2 opacity-0 group-hover:opacity-70'
       }`}
     />
   );

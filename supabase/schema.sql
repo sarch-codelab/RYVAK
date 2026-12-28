@@ -106,6 +106,11 @@ create table if not exists public.nx_reactions (
 create table if not exists public.nx_lfg_posts (
   id           uuid primary key default gen_random_uuid(),
   author_id    uuid not null references auth.users(id) on delete cascade,
+  -- Datos del autor copiados al publicar: el grupo es visible para todos y
+  -- nx_profiles es privado, así que no se pueden leer de allí.
+  author_name   text not null default 'Jugador',
+  author_handle text not null default '',
+  author_accent text not null default '#7C3AED',
   space_id     uuid references public.nx_spaces(id) on delete set null,
   game         text not null,
   -- Región para jugar sin lag: 'latam', 'na', 'eu', 'asia'
@@ -128,9 +133,22 @@ create index if not exists nx_lfg_open_idx
 create table if not exists public.nx_lfg_members (
   post_id   uuid not null references public.nx_lfg_posts(id) on delete cascade,
   user_id   uuid not null references auth.users(id) on delete cascade,
+  name      text not null default 'Jugador',
+  handle    text not null default '',
+  accent    text not null default '#7C3AED',
   joined_at timestamptz not null default now(),
   primary key (post_id, user_id)
 );
+
+-- Proyectos anteriores: se añaden las columnas sin tocar los datos.
+alter table public.nx_lfg_posts
+  add column if not exists author_name text not null default 'Jugador',
+  add column if not exists author_handle text not null default '',
+  add column if not exists author_accent text not null default '#7C3AED';
+alter table public.nx_lfg_members
+  add column if not exists name text not null default 'Jugador',
+  add column if not exists handle text not null default '',
+  add column if not exists accent text not null default '#7C3AED';
 
 -- ---------------------------------------------------------------------------
 -- 5. TORNEOS Y SCRIMS
@@ -145,9 +163,13 @@ create table if not exists public.nx_tournaments (
   max_teams   smallint not null default 8,
   starts_at   timestamptz,
   status      text not null default 'draft' check (status in ('draft', 'open', 'running', 'finished')),
+  prize       text not null default '',
   created_by  uuid not null references auth.users(id) on delete cascade,
   created_at  timestamptz not null default now()
 );
+
+alter table public.nx_tournaments
+  add column if not exists prize text not null default '';
 
 create table if not exists public.nx_teams (
   id            uuid primary key default gen_random_uuid(),
@@ -467,8 +489,21 @@ create policy nx_tournaments_write on public.nx_tournaments
 drop policy if exists nx_teams_read on public.nx_teams;
 create policy nx_teams_read on public.nx_teams for select using (true);
 
+-- Equipos y partidos: solo el creador del torneo los gestiona.
+drop policy if exists nx_teams_write on public.nx_teams;
+create policy nx_teams_write on public.nx_teams
+  for all to authenticated
+  using (exists (select 1 from public.nx_tournaments t where t.id = tournament_id and t.created_by = auth.uid()))
+  with check (exists (select 1 from public.nx_tournaments t where t.id = tournament_id and t.created_by = auth.uid()));
+
 drop policy if exists nx_matches_read on public.nx_matches;
 create policy nx_matches_read on public.nx_matches for select using (true);
+
+drop policy if exists nx_matches_write on public.nx_matches;
+create policy nx_matches_write on public.nx_matches
+  for all to authenticated
+  using (exists (select 1 from public.nx_tournaments t where t.id = tournament_id and t.created_by = auth.uid()))
+  with check (exists (select 1 from public.nx_tournaments t where t.id = tournament_id and t.created_by = auth.uid()));
 
 -- Reportes: cualquiera reporta, solo los suyos se leen.
 drop policy if exists nx_reports_insert on public.nx_reports;

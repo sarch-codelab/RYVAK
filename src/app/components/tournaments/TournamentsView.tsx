@@ -429,7 +429,7 @@ function CreateTournamentDialog({ onClose }: { onClose: () => void }) {
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Copa Nexo — Split 2"
+              placeholder="Copa RYVAK — Split 2"
               className="w-full px-3 py-2 rounded-lg bg-(--app-bg-1) border border-white/10 text-sm text-(--app-text) placeholder:text-(--app-text)/40 focus:outline-none focus:border-[#7C3AED]/60"
             />
           </label>

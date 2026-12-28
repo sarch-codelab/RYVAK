@@ -25,9 +25,15 @@
         height: 100%;
         margin: 0;
         background: #0a0a0b;
+        overflow: hidden;
+        overscroll-behavior: none;
+        -webkit-text-size-adjust: 100%;
       }
       #root {
         height: 100%;
+        /* iPhone: 100% sigue al alto de la barra de Safari y deja la barra
+           inferior tapada; dvh mide el área visible real. */
+        height: 100dvh;
       }
       /* Evita el flash blanco antes de montar React */
       body {

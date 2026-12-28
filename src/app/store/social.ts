@@ -22,13 +22,30 @@ import type {
   Tournament,
 } from '../types/social';
 import { gameInfo } from '../types/social';
-import { safeGetItem, safeSetItem, OWN_USER_ID } from './store';
+import { safeGetItem, safeSetItem, OWN_USER_ID, getRemoteUserId, hasBackendSession } from './store';
 import { APP_NAME } from '../lib/brand';
+import { isBackendConfigured } from '../lib/supabaseClient';
+import {
+  addTeamRemote,
+  closeLfgPostRemote,
+  createLfgPostRemote,
+  createTournamentRemote,
+  deleteLfgPostRemote,
+  deleteTournamentRemote,
+  fetchBlockedDomains,
+  fetchLfgPosts,
+  fetchTournaments,
+  joinLfgPostRemote,
+  leaveLfgPostRemote,
+  removeTeamRemote,
+  saveBracketRemote,
+} from '../lib/socialBackend';
 
 // Misma razón que en `seed.ts`: clave nueva para no arrastrar el estado con
-// equipos y torneos inventados que quedó guardado en los navegadores.
+// equipos, torneos y perfil de jugador inventados que quedó guardado en los
+// navegadores de versiones anteriores.
 export const SOCIAL_KEY = 'ryvak-social-state';
-export const SOCIAL_VERSION = 3;
+export const SOCIAL_VERSION = 4;
 
 export interface SocialState {
   version: number;
@@ -66,15 +83,34 @@ export const MINOR_PROTECTION: SafetySettings = {
   hidePresence: true,
 };
 
+/**
+ * Perfil de jugador vacío: el usuario lo rellena. Antes traía Valorant,
+ * «Platino 2», «Duelista» y una biografía inventada que se mostraban como
+ * si fueran datos suyos.
+ */
 export const DEFAULT_GAMER_PROFILE: GamerProfile = {
-  mainGame: 'valorant',
-  rank: 'Platino 2',
-  roles: ['Duelista'],
+  mainGame: '',
+  rank: '',
+  roles: [],
   region: 'latam',
-  schedule: 'night',
-  bio: 'Buscando squad fijo para ranked en las noches.',
+  schedule: 'any',
+  bio: '',
   lookingForTeam: false,
 };
+
+/** Copia local de la lista de la base (`nx_blocked_links`) mientras no hay sesión. */
+export const DEFAULT_BLOCKED_DOMAINS = [
+  'discord-nitro.gift',
+  'steamcommunity-gift.com',
+  'free-robux.net',
+  'csgo-skins-drop.com',
+];
+
+/** Id de la cuenta real, solo si hay backend configurado y sesión iniciada. */
+function remoteUserId(): string | null {
+  if (!isBackendConfigured() || !hasBackendSession()) return null;
+  return getRemoteUserId();
+}
 
 /* -------------------------------------------------------------------------- */
 /* Semilla                                                                    */
@@ -229,7 +265,7 @@ export function createSocialState(options: { demo?: boolean } = {}): SocialState
     tournaments: [],
     safety: { ...SAFE_DEFAULTS },
     reports: [],
-    blockedDomains: ['discord-nitro.gift', 'steamcommunity-gift.com', 'free-rux.net', 'free-robux.net'],
+    blockedDomains: [...DEFAULT_BLOCKED_DOMAINS],
   };
   if (!options.demo) return base;
   return { ...base, posts: seedPosts(), tournaments: seedTournaments() };
@@ -386,40 +422,73 @@ export const socialActions = {
       mine: true,
     };
     setState((s) => ({ ...s, posts: [post, ...s.posts] }));
+
+    const uid = remoteUserId();
+    if (uid) {
+      void createLfgPostRemote({ ...input, authorId: uid, startsAt: post.startsAt }).then((res) => {
+        if (res.ok) {
+          setState((s) => ({ ...s, posts: s.posts.map((p) => (p.id === id ? res.data : p)) }));
+        } else {
+          // Si la base lo rechaza, no se queda un grupo fantasma en pantalla.
+          setState((s) => ({ ...s, posts: s.posts.filter((p) => p.id !== id) }));
+        }
+      });
+    }
     return id;
   },
 
   joinPost(postId: string, me: { name: string; handle: string; accent: string }) {
+    const meId = remoteUserId() ?? OWN_USER_ID;
     setState((s) => ({
       ...s,
       posts: s.posts.map((p) => {
         if (p.id !== postId || p.status !== 'open') return p;
-        if (p.members.some((m) => m.userId === OWN_USER_ID)) return p;
+        if (p.members.some((m) => m.userId === meId)) return p;
         const filled = p.filled + 1;
         return {
           ...p,
           filled,
           status: filled >= p.slots ? 'full' : 'open',
-          members: [...p.members, { userId: OWN_USER_ID, name: me.name, handle: me.handle, accent: me.accent }],
+          members: [...p.members, { userId: meId, name: me.name, handle: me.handle, accent: me.accent }],
         };
       }),
     }));
+
+    const uid = remoteUserId();
+    if (uid) {
+      void joinLfgPostRemote(postId, { userId: uid, ...me }).then((res) => {
+        if (!res.ok) {
+          // Se deshace el «me uní» si el servidor no lo aceptó.
+          socialActions.leavePost(postId, { skipRemote: true });
+          return;
+        }
+        void refreshLfg(uid);
+      });
+    }
   },
 
-  leavePost(postId: string) {
+  leavePost(postId: string, options: { skipRemote?: boolean } = {}) {
+    const meId = remoteUserId() ?? OWN_USER_ID;
     setState((s) => ({
       ...s,
       posts: s.posts.map((p) => {
-        if (p.id !== postId || !p.members.some((m) => m.userId === OWN_USER_ID)) return p;
+        if (p.id !== postId || !p.members.some((m) => m.userId === meId)) return p;
         const filled = Math.max(0, p.filled - 1);
         return {
           ...p,
           filled,
           status: filled >= p.slots ? 'full' : 'open',
-          members: p.members.filter((m) => m.userId !== OWN_USER_ID),
+          members: p.members.filter((m) => m.userId !== meId),
         };
       }),
     }));
+
+    const uid = remoteUserId();
+    if (uid && !options.skipRemote) {
+      void leaveLfgPostRemote(postId, uid).then((res) => {
+        if (res.ok) void refreshLfg(uid);
+      });
+    }
   },
 
   closePost(postId: string) {
@@ -427,10 +496,22 @@ export const socialActions = {
       ...s,
       posts: s.posts.map((p) => (p.id === postId ? { ...p, status: 'closed' } : p)),
     }));
+    const uid = remoteUserId();
+    if (uid) {
+      void closeLfgPostRemote(postId).then((res) => {
+        if (!res.ok) void refreshLfg(uid);
+      });
+    }
   },
 
   deletePost(postId: string) {
     setState((s) => ({ ...s, posts: s.posts.filter((p) => p.id !== postId) }));
+    const uid = remoteUserId();
+    if (uid) {
+      void deleteLfgPostRemote(postId).then((res) => {
+        if (!res.ok) void refreshLfg(uid);
+      });
+    }
   },
 
   /* --------------------------- torneos --------------------------------- */
@@ -460,6 +541,29 @@ export const socialActions = {
       mine: true,
     };
     setState((s) => ({ ...s, tournaments: [tournament, ...s.tournaments] }));
+
+    const uid = remoteUserId();
+    if (uid) {
+      void createTournamentRemote({
+        createdBy: uid,
+        name: input.name,
+        game: input.game,
+        format: input.format,
+        teamSize: input.teamSize,
+        maxTeams: input.maxTeams,
+        startsAt: tournament.startsAt,
+        prize: input.prize,
+      }).then((res) => {
+        if (res.ok) {
+          setState((s) => ({
+            ...s,
+            tournaments: s.tournaments.map((t) => (t.id === id ? res.data : t)),
+          }));
+        } else {
+          setState((s) => ({ ...s, tournaments: s.tournaments.filter((t) => t.id !== id) }));
+        }
+      });
+    }
     return id;
   },
 
@@ -495,6 +599,42 @@ export const socialActions = {
         t.id === tournamentId ? { ...t, teams: [...t.teams, team] } : t,
       ),
     }));
+
+    const uid = remoteUserId();
+    if (uid) {
+      void addTeamRemote({
+        tournamentId,
+        name: clean,
+        seed: team.seed,
+        captainId: uid,
+      }).then((res) => {
+        if (res.ok) {
+          setState((s) => ({
+            ...s,
+            tournaments: s.tournaments.map((t) =>
+              t.id === tournamentId
+                ? {
+                    ...t,
+                    teams: t.teams.map((x) =>
+                      x.id === team.id ? { ...x, id: res.data.id, seed: res.data.seed } : x,
+                    ),
+                  }
+                : t,
+            ),
+          }));
+        } else {
+          // No se queda un equipo que solo existía en este navegador.
+          setState((s) => ({
+            ...s,
+            tournaments: s.tournaments.map((t) =>
+              t.id === tournamentId
+                ? { ...t, teams: t.teams.filter((x) => x.id !== team.id) }
+                : t,
+            ),
+          }));
+        }
+      });
+    }
     return { ok: true };
   },
 
@@ -507,6 +647,12 @@ export const socialActions = {
           : t,
       ),
     }));
+    const uid = remoteUserId();
+    if (uid) {
+      void removeTeamRemote(teamId).then((res) => {
+        if (!res.ok) void refreshTournaments(uid);
+      });
+    }
   },
 
   /** Genera el bracket. Requiere al menos 2 equipos. */
@@ -516,6 +662,7 @@ export const socialActions = {
     if (tournament.teams.length < 2) {
       return { ok: false, error: 'Necesitas al menos 2 equipos para generar el bracket' };
     }
+    const built = buildBracket(tournament.teams);
     setState((s) => ({
       ...s,
       tournaments: s.tournaments.map((t) =>
@@ -523,17 +670,35 @@ export const socialActions = {
           ? {
               ...t,
               teams: t.teams.map((team, i) => ({ ...team, seed: i + 1 })),
-              matches: buildBracket(t.teams),
+              matches: built,
               status: 'running',
             }
           : t,
       ),
     }));
+
+    const uid = remoteUserId();
+    if (uid) {
+      void saveBracketRemote({ tournamentId, status: 'running', matches: built }).then((res) => {
+        if (res.ok) {
+          setState((s) => ({
+            ...s,
+            tournaments: s.tournaments.map((t) =>
+              t.id === tournamentId ? { ...t, matches: res.data } : t,
+            ),
+          }));
+        } else {
+          void refreshTournaments(uid);
+        }
+      });
+    }
     return { ok: true };
   },
 
   /** Registra el resultado y avanza al ganador a la ronda siguiente. */
   reportScore(tournamentId: string, matchId: string, scoreA: number, scoreB: number) {
+    let changedStatus: Tournament['status'] | null = null;
+    let changedMatches: Match[] | null = null;
     setState((s) => {
       const tournaments = s.tournaments.map((t) => {
         if (t.id !== tournamentId) return t;
@@ -561,15 +726,50 @@ export const socialActions = {
         const finished = matches
           .filter((m) => m.round === maxRound)
           .every((m) => m.status === 'done');
+        const nextStatus: Tournament['status'] = finished ? 'finished' : 'running';
+        changedStatus = nextStatus;
+        changedMatches = matches;
 
         return {
           ...t,
           matches,
-          status: finished ? ('finished' as const) : ('running' as const),
+          status: nextStatus,
         };
       });
       return { ...s, tournaments };
     });
+
+    const uid = remoteUserId();
+    if (uid && changedMatches && changedStatus) {
+      const matchesToSave: Match[] = changedMatches;
+      const statusToSave: Tournament['status'] = changedStatus;
+      void saveBracketRemote({
+        tournamentId,
+        status: statusToSave,
+        matches: matchesToSave,
+      }).then((res) => {
+        if (res.ok) {
+          setState((s) => ({
+            ...s,
+            tournaments: s.tournaments.map((t) =>
+              t.id === tournamentId ? { ...t, matches: res.data, status: statusToSave } : t,
+            ),
+          }));
+        } else {
+          void refreshTournaments(uid);
+        }
+      });
+    }
+  },
+
+  deleteTournament(tournamentId: string) {
+    setState((s) => ({ ...s, tournaments: s.tournaments.filter((t) => t.id !== tournamentId) }));
+    const uid = remoteUserId();
+    if (uid) {
+      void deleteTournamentRemote(tournamentId).then((res) => {
+        if (!res.ok) void refreshTournaments(uid);
+      });
+    }
   },
 
   /* -------------------------- seguridad -------------------------------- */
@@ -621,6 +821,47 @@ function findTeamId(t: Tournament, matchId: string, side: 'a' | 'b'): string | n
   const m = t.matches.find((x) => x.id === matchId);
   if (!m) return null;
   return side === 'a' ? m.teamAId : m.teamBId;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Sincronización con la base                                                 */
+/* -------------------------------------------------------------------------- */
+
+async function refreshLfg(uid: string): Promise<void> {
+  const res = await fetchLfgPosts(uid);
+  if (!res.ok) return;
+  setState((s) => ({ ...s, posts: res.data }));
+}
+
+async function refreshTournaments(uid: string): Promise<void> {
+  const res = await fetchTournaments(uid);
+  if (!res.ok) return;
+  setState((s) => ({ ...s, tournaments: res.data }));
+}
+
+/**
+ * Trae de Supabase los grupos, torneos y dominios bloqueados reales.
+ *
+ * Sustituye lo que hubiera en caché: si la base está vacía, la vista queda
+ * vacía de verdad (antes cada navegador enseñaba sus propios datos locales).
+ * Si falla la red se conserva lo que ya había.
+ */
+export async function pullSocialFromServer(): Promise<void> {
+  const uid = remoteUserId();
+  if (!uid) return;
+  const [links, posts, tournaments] = await Promise.all([
+    fetchBlockedDomains(),
+    fetchLfgPosts(uid),
+    fetchTournaments(uid),
+  ]);
+  setState((s) => ({
+    ...s,
+    blockedDomains: links.ok
+      ? Array.from(new Set([...links.data, ...s.blockedDomains.filter((d) => !DEFAULT_BLOCKED_DOMAINS.includes(d))]))
+      : s.blockedDomains,
+    posts: posts.ok ? posts.data : s.posts,
+    tournaments: tournaments.ok ? tournaments.data : s.tournaments,
+  }));
 }
 
 /* -------------------------------------------------------------------------- */

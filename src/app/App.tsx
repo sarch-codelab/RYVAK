@@ -9,7 +9,9 @@ import {
   setMyRoleForSpace,
 } from './store/store';
 import { navigate, routeSection, useRoute } from './store/router';
-import { useSocialState } from './store/social';
+import { useSocialState, pullSocialFromServer } from './store/social';
+import { DmCallLayer } from './components/DmCallLayer';
+import { initDmCallListener } from './lib/dmCall';
 import { initPerf } from './lib/perf';
 import {
   clearLocalSession,
@@ -180,6 +182,7 @@ export default function App() {
         if (user) {
           rememberAccount(user);
           void pullAll();
+          void pullSocialFromServer();
         } else {
           setBackendSession(false);
         }
@@ -194,7 +197,10 @@ export default function App() {
       setAccount(user);
       rememberAccount(user);
       setBackendSession(Boolean(user));
-      if (user) void pullAll();
+      if (user) {
+        void pullAll();
+        void pullSocialFromServer();
+      }
     }).then((fn) => {
       if (alive) cleanup = fn;
       else fn();
@@ -315,6 +321,14 @@ export default function App() {
       stopFriendsSync();
       return;
     }
+    // Avisos de llamada de mensajes directos: se escuchan en toda la app,
+    // aunque no estés mirando esa conversación.
+    let alive = true;
+    let stopCalls: (() => void) | undefined;
+    void initDmCallListener().then((fn) => {
+      if (alive) stopCalls = fn;
+      else fn();
+    });
     // Los canales de texto y también los mensajes directos abiertos: si no, la
     // conversación con un amigo no recibía lo que el otro escribía hasta
     // recargar.
@@ -330,6 +344,10 @@ export default function App() {
     // llega aparece sin recargar).
     void refreshFriends();
     void startFriendsSync();
+    return () => {
+      alive = false;
+      stopCalls?.();
+    };
   }, [account, state.servers, state.dms]);
 
   /**
@@ -929,7 +947,7 @@ export default function App() {
       {isMobile && (
         <nav
           aria-label="Navegación rápida"
-          className="h-12 flex items-center gap-1 px-1.5 bg-(--app-bg-2) border-t border-white/10 md:hidden"
+          className="min-h-12 pb-[env(safe-area-inset-bottom,0px)] flex items-center gap-1 px-1.5 bg-(--app-bg-2) border-t border-white/10 md:hidden"
         >
           <IconButton
             label={mobileSidebarOpen ? 'Cerrar lista' : 'Abrir lista'}
@@ -972,6 +990,8 @@ export default function App() {
           </div>
         </nav>
       )}
+
+      <DmCallLayer />
 
       {musicVisible && (
         <Suspense fallback={null}>

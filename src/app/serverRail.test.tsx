@@ -34,7 +34,9 @@ describe('indicador del rail de servidores', () => {
     // Pastilla completa: nunca "rounded-r-full", que deja el lado izquierdo recto.
     expect(classes).toContain('rounded-full');
     expect(classes).not.toContain('rounded-r-full');
-    // Separado del borde: pegado a él, un redondeo de 3 px no se ve.
-    expect(classes).toContain('left-1.5');
+    // Fuera del círculo: dentro del botón se veía como una línea blanca
+    // atravesando el icono del servidor.
+    expect(classes).toContain('-left-1');
+    expect(classes).not.toContain(' left-1.5');
   });
 });
