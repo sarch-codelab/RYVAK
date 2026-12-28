@@ -13,6 +13,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 
 const root = resolve(import.meta.dirname, '..');
 const appHtml = join(root, 'dist', 'app', 'index.html');
@@ -31,10 +32,14 @@ if (!jsPath) {
 }
 
 const bundle = readFileSync(join(root, 'dist', jsPath.replace(/^\//, '')), 'utf8');
+const bundleGzipBytes = gzipSync(bundle, { level: 9 }).length;
+const ENTRY_BUDGET_BYTES = 150 * 1024;
 const assetsDir = join(root, 'dist', 'assets');
 const deferredBundles = readdirSync(assetsDir)
   .filter((name) => name.endsWith('.js') && `/assets/${name}` !== jsPath)
   .map((name) => readFileSync(join(assetsDir, name), 'utf8'));
+// `readSfuUrl` vive junto al panel de voz y puede ser un chunk diferido.
+const sfuBundle = [bundle, ...deferredBundles].find((candidate) => candidate.includes('VITE_SFU_URL')) ?? '';
 
 let pass = 0;
 let fail = 0;
@@ -53,6 +58,11 @@ const check = (name, ok, extra = '') => {
  * `build:standalone` es la excepción deliberada porque se abre desde file://;
  * este test siempre se ejecuta tras `npm run build`, el artefacto web.
  */
+check(
+  'la entrada respeta el presupuesto de 150 KiB gzip',
+  bundleGzipBytes <= ENTRY_BUDGET_BYTES,
+  `→ ${(bundleGzipBytes / 1024).toFixed(1)} KiB`,
+);
 check('Supabase está fuera del bundle de entrada', !bundle.includes('GoTrueClient'));
 check(
   'Supabase conserva un chunk diferido',
@@ -63,7 +73,7 @@ check(
 /* 2. El env de producción no debe activar el proxy de desarrollo             */
 /* -------------------------------------------------------------------------- */
 
-const envMatch = bundle.match(/VITE_SFU_URL:\s*"([^"]*)"/);
+const envMatch = sfuBundle.match(/VITE_SFU_URL:\s*"([^"]*)"/);
 const bakedValue = envMatch?.[1] ?? '';
 /**
  * Que se hornee `/sfu` no es peligroso por sí mismo: la función compilada
@@ -71,7 +81,10 @@ const bakedValue = envMatch?.[1] ?? '';
  * directo a malla. Lo que sí sería un fallo es que esa guarda desaparezca. Se
  * comprueba eso, y se avisa (sin fallar) de que el valor viene del .env local.
  */
-check('la ruta relativa está neutralizada en el bundle', bundle.includes('charAt(0)==="/"') || bundle.includes('startsWith("/")'));
+check(
+  'la ruta relativa está neutralizada en el chunk de voz',
+  sfuBundle.includes('charAt(0)==="/"') || sfuBundle.includes('startsWith("/")'),
+);
 if (bakedValue.startsWith('/')) {
   console.log(
     `NOTA el .env local aporta VITE_SFU_URL=${bakedValue}; se neutraliza en producción. ` +
@@ -89,12 +102,12 @@ if (bakedValue.startsWith('/')) {
  * la siguiente declaración de clase/función conocida.
  */
 function compiledReadSfuUrl() {
-  const anchor = bundle.indexOf('VITE_SFU_URL');
+  const anchor = sfuBundle.indexOf('VITE_SFU_URL');
   if (anchor === -1) return null;
-  const start = bundle.lastIndexOf('function', anchor);
-  const tail = bundle.slice(anchor);
+  const start = sfuBundle.lastIndexOf('function', anchor);
+  const tail = sfuBundle.slice(anchor);
   const stop = tail.search(/\}function |\}class /);
-  return bundle.slice(start, stop === -1 ? anchor + 800 : anchor + stop + 1);
+  return sfuBundle.slice(start, stop === -1 ? anchor + 800 : anchor + stop + 1);
 }
 
 const compiled = compiledReadSfuUrl();

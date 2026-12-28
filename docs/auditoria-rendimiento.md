@@ -8,13 +8,14 @@ Se construyó la aplicación con `npm run build` y se comprimieron los JavaScrip
 
 | Recurso | Antes de esta revisión | Ahora | Efecto |
 | --- | ---: | ---: | --- |
-| Entrada JavaScript de la app | 799.8 KiB raw / 224.6 KiB gzip | 567.1 KiB raw / 163.6 KiB gzip | **-61.0 KiB gzip (-27%)** en la ruta crítica |
+| Entrada JavaScript de la app | 799.8 KiB raw / 224.6 KiB gzip | 437.5 KiB raw / 133.1 KiB gzip | **-91.5 KiB gzip (-41%)** en la ruta crítica |
 | Chunk diferido de Supabase | incluido en la entrada | 232.1 KiB raw / 60.8 KiB gzip | se descarga al resolver una sesión/usar backend |
-| CSS | 69.8 KiB raw / 12.5 KiB gzip | igual | no es el problema principal |
+| Vistas y voz bajo demanda | incluidas en la entrada | 0.3–9.4 KiB gzip por vista; voz 12.0 KiB gzip | se descargan únicamente al abrirlas |
+| CSS | 69.8 KiB raw / 12.5 KiB gzip | 69.8 KiB raw / 12.5 KiB gzip | no es el problema principal |
 
-El cambio que produce la mejora está en `vite.config.ts`: los builds web permiten que Rollup separe `@supabase/supabase-js`, mientras que `npm run build:standalone` usa el modo `standalone` y conserva un único JS para que `preview.html` siga funcionando desde `file://`.
+La mejora se compone de dos cambios seguros: `vite.config.ts` deja que la web separe `@supabase/supabase-js`, y React carga Ajustes, Voz, Música, miembros y las vistas secundarias solo al abrirlas. `npm run build:standalone` usa el modo `standalone` y conserva un único JS para que `preview.html` siga funcionando desde `file://`.
 
-No se ha eliminado el SDK: una sesión autenticada lo solicitará poco después de arrancar. Por ello el ahorro principal es de descarga, parseo y compilación **antes del primer render/interacción**, no una promesa falsa de que una sesión completa use 61 KiB menos para siempre.
+No se ha eliminado el SDK ni las pantallas: una sesión autenticada solicitará Supabase y cada función pedirá su propio chunk al abrirse. Por ello el ahorro principal es de descarga, parseo y compilación **antes del primer render/interacción**, no una promesa falsa de que una sesión completa use 91.5 KiB menos para siempre.
 
 ### Archivos grandes que no forman parte de la carga crítica normal
 
@@ -32,6 +33,8 @@ No deben sumarse al primer arranque si el usuario no abre esas funciones. Aun as
 - El modo de rendimiento quita `backdrop-filter`, blur, sombras y animaciones; es el ajuste correcto para GPU integrada o móviles modestos.
 - El reproductor no crea el elemento `Audio` ni pide audio hasta que se usa.
 - La presencia, WebRTC y el medidor de micrófono no se inician hasta abrir voz.
+- El medidor de voz calcula y publica niveles a 20 Hz, no a cada frame de pantalla: el audio no cambia, pero se evitan FFT y renders React innecesarios.
+- El selector ofrece tres perfiles explícitos: **Máxima potencia** (todos los efectos), **Normal** y **Alto rendimiento** (sin blur/animaciones decorativas y con menos nodos). Las preferencias anteriores se migran sin perder la elección equivalente.
 
 Eso hace que una conversación corta no se comporte como un cliente de escritorio grande que mantiene muchas vistas, canales y media activos simultáneamente.
 
@@ -66,3 +69,13 @@ No como sustituto de React, CSS, DOM, WebRTC o el navegador. La mayor parte de l
 Rust/WASM solo debe considerarse tras perfilar un cálculo puro que ya aparezca como cuello de botella, por ejemplo procesamiento local intensivo de audio, una transformación de imagen o un algoritmo de búsqueda/ordenamiento grande. Debe ejecutarse en un Worker, con una medición antes/después que compense el peso de WASM. Para el caso actual, las optimizaciones web de esta auditoría tienen una relación beneficio/riesgo mucho mayor.
 
 En el servidor es otro debate: un SFU o trabajo de media puede beneficiarse de implementaciones nativas/Rust bajo carga real. Eso no reduce por sí solo la RAM del navegador; se decide con métricas de CPU, latencia y concurrencia del servidor.
+
+### Otros lenguajes: dónde sí encajan
+
+| Tecnología | Cuándo tendría sentido | Decisión actual |
+| --- | --- | --- |
+| **Rust/WASM** | Cálculo puro pesado en un Worker (audio, imagen, búsqueda local) ya confirmado por un perfil | No añadir todavía: no hay cuello de botella de ese tipo medido. |
+| **Rust nativo** | SFU, transcodificación o servicios de media con CPU alta y concurrencia real | Evaluar solo al escalar voz; no sustituye WebRTC del navegador. |
+| **Go** | Servicios HTTP o workers concurrentes sencillos fuera de Supabase | No aporta reducción de consumo al cliente hoy. |
+| **Elixir/Phoenix** | Presencia/mensajería masiva con muchos sockets propios | Solo para una futura plataforma realtime propia; Supabase cubre la etapa actual. |
+| **Web Workers con TypeScript** | Mover una tarea pesada sin bloquear la interfaz | Es la primera alternativa si aparece trabajo caro: conserva el stack y evita un WASM prematuro. |

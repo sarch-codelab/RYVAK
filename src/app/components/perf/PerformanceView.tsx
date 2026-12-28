@@ -54,13 +54,9 @@ export function PerformanceView() {
           <h1 className="font-display font-bold text-(--app-text) text-sm md:text-base tracking-tight">Rendimiento</h1>
         </div>
         <span
-          className={`px-2 py-1 rounded-md text-[10px] font-bold ${
-            resolved === 'max'
-              ? 'bg-[#A3F51E]/15 text-[#A3F51E]'
-              : 'bg-[#A3F51E]/15 text-[#A3F51E]'
-          }`}
+          className="px-2 py-1 rounded-md text-[10px] font-bold bg-[#A3F51E]/15 text-[#A3F51E]"
         >
-          {resolved === 'max' ? 'Modo liviano' : 'Modo equilibrado'}
+          {PERF_MODE_LABEL[resolved]}
         </span>
       </header>
 
@@ -92,11 +88,6 @@ export function PerformanceView() {
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm font-medium text-(--app-text)">
                       {PERF_MODE_LABEL[m]}
-                      {m === 'auto' && (
-                        <span className="ml-2 text-[10px] text-(--app-text)/50">
-                          → {resolved === 'max' ? 'liviano' : 'equilibrado'}
-                        </span>
-                      )}
                     </span>
                     <span className="block text-xs text-(--app-text)/60 mt-0.5">{PERF_MODE_HINT[m]}</span>
                   </span>
@@ -155,14 +146,13 @@ export function PerformanceView() {
           <section className="rounded-xl bg-(--app-bg-2) border border-white/10 p-4">
             <div className="flex items-center gap-2 mb-2">
               <Zap className="w-4 h-4 text-[#F5B324]" aria-hidden />
-              <h2 className="font-bold text-sm text-(--app-text)">Qué hace el modo liviano</h2>
+              <h2 className="font-bold text-sm text-(--app-text)">Cómo se comporta cada perfil</h2>
             </div>
             <ul className="space-y-1.5 text-xs text-(--app-text)/70">
-              <li>· Desactiva <code className="text-(--app-text)/90">backdrop-filter</code> y las capas con blur</li>
-              <li>· Corta animaciones y transiciones decorativas</li>
-              <li>· Reduce el número de mensajes en pantalla (menos nodos = menos memoria)</li>
-              <li>· Baja el latido del canal en tiempo real cuando está conectado</li>
-              <li>· Pausa el reproductor y los efectos de perfil</li>
+              <li>· <strong>Máxima potencia</strong>: mantiene animaciones, blur y todos los efectos visuales.</li>
+              <li>· <strong>Normal</strong>: conserva la experiencia completa con un presupuesto de DOM moderado.</li>
+              <li>· <strong>Alto rendimiento</strong>: desactiva blur, sombras y animaciones decorativas; también reduce mensajes visibles.</li>
+              <li>· Ningún perfil borra historial, mensajes ni ajustes: solo cambia el trabajo gráfico del navegador.</li>
             </ul>
           </section>
 
@@ -176,7 +166,7 @@ export function PerformanceView() {
                 {hardware.reducedMotion && 'Tienes activado "reducir movimiento". '}
                 {hardware.saveData && 'Modo ahorro de datos activo. '}
                 {hardware.lowEnd && 'Pocos núcleos o poca memoria. '}
-                Se eligió el modo liviano automáticamente; puedes cambiarlo arriba.
+Te recomendamos usar «Alto rendimiento» si notas tirones; puedes elegirlo arriba.
               </p>
             </section>
           )}

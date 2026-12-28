@@ -56,11 +56,14 @@ describe('navegación a las secciones del producto', () => {
     expect(screen.getByRole('radiogroup', { name: 'Política de mensajes directos' })).toBeInTheDocument();
   });
 
-  it('la ruta #/rendimiento permite medir', async () => {
+  it('la ruta #/rendimiento permite medir y elegir los tres perfiles', async () => {
     window.location.hash = '#/rendimiento';
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Rendimiento' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Medir rendimiento ahora/ })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Máxima potencia/ })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Normal/ })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Alto rendimiento/ })).toBeInTheDocument();
   });
 
   it('sin backend, ajustes explica que la cuenta necesita servidor', async () => {

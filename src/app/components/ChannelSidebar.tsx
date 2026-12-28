@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   BellRing,
@@ -21,10 +21,13 @@ import { ServerSettings } from './ServerSettings';
 import { IconButton } from './ui/IconButton';
 import { ROLE_LABEL, type SpaceRole } from '../lib/roles';
 import userRowBg from '../../../img/user-row-bg.jpg';
-import { VoicePanel } from './voice/VoicePanel';
 import { createInvite, updateSpaceDescription } from '../lib/backend';
 import { getAccount } from '../lib/sync';
 import { OWN_USER_ID } from '../store/seed';
+
+const VoicePanel = lazy(() =>
+  import('./voice/VoicePanel').then((module) => ({ default: module.VoicePanel })),
+);
 
 interface ChannelSidebarProps {
   server: Server;
@@ -394,15 +397,23 @@ export function ChannelSidebar({
 
       {/* Sesión de voz real (flotante) */}
       {voiceSession && (
-        <VoicePanel
-          roomId={`voice:${voiceSession.id}`}
-          roomName={voiceSession.name}
-          displayName="Tú"
-          onClose={() => {
-            setVoiceSession(null);
-            setActiveVoiceId(null);
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed right-4 bottom-4 z-40 rounded-lg bg-(--app-bg-2) border border-white/10 px-3 py-2 text-xs text-(--app-text)/70 shadow-xl" role="status">
+              Abriendo voz…
+            </div>
+          }
+        >
+          <VoicePanel
+            roomId={`voice:${voiceSession.id}`}
+            roomName={voiceSession.name}
+            displayName="Tú"
+            onClose={() => {
+              setVoiceSession(null);
+              setActiveVoiceId(null);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Panel de usuario mini (móvil) */}

@@ -95,6 +95,9 @@ export const DEFAULT_VOICE_PREFS: VoicePrefs = {
   outputVolume: 0.85,
 };
 
+/** El medidor es UI, no audio: 20 Hz se percibe fluido y evita trabajo por frame. */
+const METER_INTERVAL_MS = 50;
+
 /* -------------------------------------------------------------------------- */
 /* Utilidades                                                                 */
 /* -------------------------------------------------------------------------- */
@@ -242,6 +245,7 @@ export class VoiceEngine {
   >();
   private audioCtx: AudioContext | null = null;
   private rafId: number | null = null;
+  private lastMeterUpdateAt = -METER_INTERVAL_MS;
   private unsubSignals: (() => void) | null = null;
   private muted = false;
 
@@ -458,12 +462,17 @@ export class VoiceEngine {
 
   private startLoop() {
     if (this.rafId !== null) return;
-    const tick = () => {
-      if (this.micAnalyser && this.micBuffer) {
-        this.events.onLevel?.(computeLevel(this.micAnalyser, this.micBuffer));
-      }
-      for (const [userId, entry] of this.remoteAnalysers) {
-        this.events.onParticipantLevel?.(userId, computeLevel(entry.analyser, entry.buffer));
+    const tick = (now: number) => {
+      // Audio/WebRTC no depende de este bucle: es solo la aguja visual. No
+      // tiene sentido calcular FFT y reconciliar React 60 veces por segundo.
+      if (now - this.lastMeterUpdateAt >= METER_INTERVAL_MS) {
+        this.lastMeterUpdateAt = now;
+        if (this.micAnalyser && this.micBuffer) {
+          this.events.onLevel?.(computeLevel(this.micAnalyser, this.micBuffer));
+        }
+        for (const [userId, entry] of this.remoteAnalysers) {
+          this.events.onParticipantLevel?.(userId, computeLevel(entry.analyser, entry.buffer));
+        }
       }
       this.rafId = requestAnimationFrame(tick);
     };
@@ -941,6 +950,7 @@ export class VoiceEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.lastMeterUpdateAt = -METER_INTERVAL_MS;
     this.unsubSignals?.();
     this.unsubSignals = null;
     this.sfu?.close();
