@@ -110,6 +110,16 @@ describe('buscar grupo: crear y unirse', () => {
     expect(await screen.findByText(/Necesitamos AWP/)).toBeInTheDocument();
     expect(screen.queryByText(/Ranked tranquilo/)).not.toBeInTheDocument();
   });
+
+  it('la ficha LFG no anida el avatar de autor dentro de un párrafo', async () => {
+    window.location.hash = '#/lfg';
+    render(<App />);
+
+    const note = await screen.findByText(/Ranked tranquilo/);
+    const card = note.closest('li');
+    expect(card).not.toBeNull();
+    expect(card?.querySelector('p div')).toBeNull();
+  });
 });
 
 describe('torneos: bracket', () => {
