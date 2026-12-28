@@ -46,6 +46,7 @@ vi.mock('./backend', async () => {
 vi.mock('./ringtone', () => ({
   ring: deps.ring,
   stopRing: deps.stopRing,
+  isRingtoneEnabled: () => true,
 }));
 
 vi.mock('./supabaseClient', async () => {

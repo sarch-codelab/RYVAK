@@ -16,6 +16,7 @@ import { getRemoteUserId, getState, hasBackendSession } from '../store/store';
 import { isBackendConfigured } from './supabaseClient';
 import { sendVoiceSignal, subscribeIncomingVoiceSignals } from './backend';
 import { ring, stopRing } from './ringtone';
+import { playCallSound } from './callSounds';
 
 export interface DmCall {
   roomId: string;
@@ -87,6 +88,7 @@ export function startDmCall(conversationId: string, peer: { id: string; name: st
   const roomId = dmCallRoomId(conversationId);
   const call: DmCall = { roomId, conversationId, peerId: peer.id, peerName: peer.name };
   setState((s) => ({ ...s, active: call, incoming: null, notice: null }));
+  playCallSound('dial');
 
   const display = getState().profile.name || 'Alguien';
   void sendVoiceSignal({
@@ -104,6 +106,7 @@ export function acceptDmCall(): void {
   const incoming = state.incoming;
   if (!incoming) return;
   stopRing();
+  playCallSound('connect');
   setState((s) => ({
     ...s,
     active: {
@@ -122,6 +125,7 @@ export function declineDmCall(): void {
   const incoming = state.incoming;
   if (!incoming) return;
   stopRing();
+  playCallSound('decline');
   const me = myId();
   if (me) {
     void sendVoiceSignal({
@@ -149,6 +153,7 @@ export function endDmCall(message: string | null = null): void {
     });
   }
   stopRing();
+  playCallSound('hangup');
   setState((s) => ({ ...s, active: null, notice: message }));
 }
 
@@ -193,10 +198,12 @@ export async function initDmCallListener(): Promise<() => void> {
     if (signal.kind === 'leave' && (payload.declined || payload.ended)) {
       if (state.incoming && state.incoming.peerId === signal.fromUser) {
         stopRing();
+        playCallSound('hangup');
         setState((s) => ({ ...s, incoming: null }));
       }
       if (state.active && state.active.peerId === signal.fromUser) {
         stopRing();
+        playCallSound(payload.declined ? 'decline' : 'hangup');
         setState((s) => ({
           ...s,
           active: null,

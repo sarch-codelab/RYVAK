@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Camera,
+  CameraOff,
   Headphones,
   Loader2,
   Mic,
@@ -45,6 +47,7 @@ import {
   stopRing,
 } from '../../lib/ringtone';
 import { OWN_USER_ID } from '../../store/store';
+import { playCallSound } from '../../lib/callSounds';
 import { IconButton } from '../ui/IconButton';
 
 interface VoicePanelProps {
@@ -77,6 +80,7 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
   const [latency, setLatency] = useState<number | null>(null);
   const [peerLevels, setPeerLevels] = useState<Record<string, number>>({});
   const [sharing, setSharing] = useState(false);
+  const [cameraOn, setCameraOn] = useState(false);
   const [shareOwner, setShareOwner] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
   const [ringVolume, setRingVolume] = useState(getRingtoneVolume);
@@ -105,6 +109,7 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
       onScreenShare: (id) => {
         setShareOwner(id);
         setSharing(engineRef.current?.isSharingScreen() ?? false);
+        setCameraOn(engineRef.current?.getShareKind() === 'camera');
       },
       onParticipantLevel: (id, l) => {
         setPeerLevels((prev) =>
@@ -300,7 +305,27 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
     }
     const ok = await engine.startScreenShare();
     setSharing(ok && engine.isSharingScreen());
+    setCameraOn(false);
     if (!ok) setShareError('No se pudo iniciar la captura. Revisa los permisos del navegador.');
+  };
+
+  /** Enciende o apaga la cámara. En iPhone es la única forma de compartir video. */
+  const toggleCamera = async () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    setShareError(null);
+    if (cameraOn) {
+      await engine.stopCamera();
+      setCameraOn(false);
+      return;
+    }
+    if (sharing) {
+      await engine.stopScreenShare();
+      setSharing(false);
+    }
+    const ok = await engine.startCamera();
+    setCameraOn(ok && engine.getShareKind() === 'camera');
+    if (!ok) setShareError('No se pudo abrir la cámara. Revisa los permisos del navegador.');
   };
 
   /**
@@ -313,6 +338,7 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
    */
   const incoming = useMemo(() => {
     void sharing;
+    void cameraOn;
     void shareOwner;
     void transport;
     const engine = engineRef.current;
@@ -320,7 +346,7 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
     const mine = engine.getScreenStream();
     if (mine) return { stream: mine, owner: voiceUserIdRef.current };
     return engine.getRemoteScreen();
-  }, [sharing, shareOwner, transport]);
+  }, [sharing, cameraOn, shareOwner, transport]);
 
   // Sin `incoming` en las dependencias a propósito: cuando el motor cambia
   // `srcObject` por dentro (renegociación) el objeto no cambia de identidad y
@@ -335,38 +361,49 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
       el.srcObject = stream;
       if (stream) void el.play().catch(() => undefined);
     }
-  }, [hasIncoming, shareOwner, sharing]);
+  }, [hasIncoming, shareOwner, sharing, cameraOn]);
 
   // Si el navegador corta la captura por su cuenta (cerrar la ventana
   // compartida, cambiar de pestaña en algunos sistemas), la pista termina
   // sola: hay que reflejarlo y no dejar el panel mintiendo.
   useEffect(() => {
     const engine = engineRef.current;
-    if (!engine || !sharing) return;
+    if (!engine || (!sharing && !cameraOn)) return;
     const track = engine.getScreenStream()?.getVideoTracks()[0];
     if (!track) return;
     const onEnded = () => {
       setSharing(false);
+      setCameraOn(false);
       setShareOwner(null);
     };
     track.addEventListener('ended', onEnded);
     return () => track.removeEventListener('ended', onEnded);
-  }, [sharing]);
+  }, [sharing, cameraOn]);
 
   const toggleMute = () => {
     const engine = engineRef.current;
     if (!engine) return;
     const next = engine.toggleMute();
     setMuted(next);
+    playCallSound(next ? 'mute' : 'unmute');
   };
 
   const toggleDeafen = () => {
     setDeafened((d) => {
       const next = !d;
       engineRef.current?.setPrefs({ outputVolume: next ? 0 : prefs.outputVolume });
+      playCallSound(next ? 'mute' : 'unmute');
       return next;
     });
   };
+
+  // El tono de colgar lo pone quien cierra la sesión: `endDmCall` en llamadas
+  // DM y la barra lateral al salir de un canal de voz.
+  const leaveCall = () => onClose();
+
+  const canShareScreen =
+    typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getDisplayMedia);
+  const isMyCamera = cameraOn && shareOwner === voiceUserIdRef.current;
 
   const applyPrefs = (patch: Partial<VoicePrefs>) => {
     setPrefs((p) => {
@@ -429,7 +466,7 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
           >
             <Settings2 className="w-4 h-4" aria-hidden />
           </IconButton>
-          <IconButton label="Salir del canal de voz" size="sm" tone="danger" onClick={onClose}>
+          <IconButton label="Salir del canal de voz" size="sm" tone="danger" onClick={leaveCall}>
             <PhoneOff className="w-4 h-4" aria-hidden />
           </IconButton>
         </div>
@@ -563,12 +600,12 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
         )}
 
         {/* Controles */}
-        <div className="flex items-center gap-1.5 px-3 pb-3">
+        <div className="grid grid-cols-2 gap-1.5 px-3 pb-3">
           <button
             type="button"
             onClick={toggleMute}
             aria-pressed={muted}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
+            className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
               muted
                 ? 'bg-[#F04452] text-white hover:bg-[#D93A47]'
                 : 'bg-(--app-bg-3) text-(--app-text) hover:bg-(--app-bg-4)'
@@ -585,7 +622,7 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
             type="button"
             onClick={toggleDeafen}
             aria-pressed={deafened}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
+            className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
               deafened
                 ? 'bg-[#F04452] text-white hover:bg-[#D93A47]'
                 : 'bg-(--app-bg-3) text-(--app-text) hover:bg-(--app-bg-4)'
@@ -600,22 +637,42 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
           </button>
           <button
             type="button"
-            onClick={() => void toggleShare()}
-            aria-pressed={sharing}
-            aria-label={sharing ? 'Dejar de compartir pantalla' : 'Compartir pantalla'}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
-              sharing
+            onClick={() => void toggleCamera()}
+            aria-pressed={cameraOn}
+            aria-label={cameraOn ? 'Apagar cámara' : 'Compartir cámara'}
+            className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
+              cameraOn
                 ? 'bg-[#7C3AED] text-white hover:bg-[#6B2ED6]'
                 : 'bg-(--app-bg-3) text-(--app-text) hover:bg-(--app-bg-4)'
             }`}
           >
-            {sharing ? (
-              <MonitorOff className="w-4 h-4" aria-hidden />
+            {cameraOn ? (
+              <CameraOff className="w-4 h-4" aria-hidden />
             ) : (
-              <Monitor className="w-4 h-4" aria-hidden />
+              <Camera className="w-4 h-4" aria-hidden />
             )}
-            {sharing ? 'Detener' : 'Pantalla'}
+            {cameraOn ? 'Apagar' : 'Cámara'}
           </button>
+          {canShareScreen && (
+            <button
+              type="button"
+              onClick={() => void toggleShare()}
+              aria-pressed={sharing}
+              aria-label={sharing ? 'Dejar de compartir pantalla' : 'Compartir pantalla'}
+              className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                sharing
+                  ? 'bg-[#7C3AED] text-white hover:bg-[#6B2ED6]'
+                  : 'bg-(--app-bg-3) text-(--app-text) hover:bg-(--app-bg-4)'
+              }`}
+            >
+              {sharing ? (
+                <MonitorOff className="w-4 h-4" aria-hidden />
+              ) : (
+                <Monitor className="w-4 h-4" aria-hidden />
+              )}
+              {sharing ? 'Detener' : 'Pantalla'}
+            </button>
+          )}
         </div>
 
         {shareError && (
@@ -629,7 +686,11 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
           <div className="px-3 pb-3">
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#9D6BFF]">
-                {shareOwner === voiceUserIdRef.current ? 'Tu pantalla' : 'Pantalla compartida'}
+                {shareOwner === voiceUserIdRef.current
+                  ? cameraOn
+                    ? 'Tu cámara'
+                    : 'Tu pantalla'
+                  : 'Video compartido'}
               </span>
               {incoming && (
                 <button
@@ -648,9 +709,12 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
             </div>
             <video
               ref={screenRef}
+              autoPlay
               muted
               playsInline
-              className="w-full rounded-lg bg-black border border-white/10 aspect-video object-contain"
+              className={`w-full rounded-lg bg-black border border-white/10 aspect-video object-contain ${
+                isMyCamera ? 'scale-x-[-1]' : ''
+              }`}
             />
           </div>
         )}

@@ -24,6 +24,7 @@ import userRowBg from '../../../img/user-row-bg.jpg';
 import { createInvite, updateSpaceDescription } from '../lib/backend';
 import { getAccount } from '../lib/sync';
 import { OWN_USER_ID } from '../store/seed';
+import { playCallSound } from '../lib/callSounds';
 
 const VoicePanel = lazy(() =>
   import('./voice/VoicePanel').then((module) => ({ default: module.VoicePanel })),
@@ -409,6 +410,7 @@ export function ChannelSidebar({
             roomName={voiceSession.name}
             displayName="Tú"
             onClose={() => {
+              playCallSound('hangup');
               setVoiceSession(null);
               setActiveVoiceId(null);
             }}

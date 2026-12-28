@@ -12,6 +12,7 @@ import { navigate, routeSection, useRoute } from './store/router';
 import { useSocialState, pullSocialFromServer } from './store/social';
 import { DmCallLayer } from './components/DmCallLayer';
 import { initDmCallListener } from './lib/dmCall';
+import { installCallAudioUnlock } from './lib/callSounds';
 import { initPerf } from './lib/perf';
 import {
   clearLocalSession,
@@ -164,6 +165,10 @@ export default function App() {
     document.body.setAttribute('data-theme', state.theme);
     document.documentElement.style.colorScheme = 'dark';
   }, [state.theme]);
+
+  // iPhone no deja sonar el tono de llamada ni los avisos hasta el primer
+  // toque. Se desbloquea el audio en cuanto la persona toca cualquier cosa.
+  useEffect(() => installCallAudioUnlock(), []);
 
   /* ----------------------------- sesión --------------------------------- */
   useEffect(() => {

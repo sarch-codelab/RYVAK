@@ -243,3 +243,101 @@ describe('la oferta tiene que abrir un m-line de vídeo', () => {
     expect(FakePeerConnection.lastOfferOptions?.offerToReceiveVideo).toBe(true);
   });
 });
+
+describe('compartir cámara', () => {
+  beforeEach(() => {
+    FakePeerConnection.instances = [];
+    vi.stubGlobal('RTCPeerConnection', FakePeerConnection);
+  });
+
+  async function engineWithPeer() {
+    const engine = new VoiceEngine({});
+    const offers: unknown[] = [];
+    (engine as unknown as { transport: string }).transport = 'sfu';
+    (engine as unknown as { sfu: unknown }).sfu = {
+      sendSdp: (_to: string, sdp: unknown) => offers.push(sdp),
+      sendIce: () => undefined,
+      close: () => undefined,
+    };
+    const pc = (engine as unknown as { peerFor: (id: string, t: string) => FakePeerConnection }).peerFor(
+      'peer-1',
+      'sfu',
+    );
+    return { engine, pc, offers };
+  }
+
+  it('abre la cámara, manda la pista a las conexiones y renegocia', async () => {
+    const { engine, pc, offers } = await engineWithPeer();
+    const onScreenShare = vi.fn();
+    (engine as unknown as { events: Record<string, unknown> }).events = { onScreenShare };
+    (engine as unknown as { options: unknown }).options = { userId: 'yo' };
+    const camera = fakeDisplayStream();
+    Object.assign(navigator, {
+      mediaDevices: { getUserMedia: () => Promise.resolve(camera.stream) },
+    });
+
+    const ok = await engine.startCamera();
+
+    expect(ok).toBe(true);
+    expect(engine.getShareKind()).toBe('camera');
+    expect(engine.isSharingScreen()).toBe(true);
+    expect(pc.sentTracks).toContain(camera.videoTrack);
+    expect(offers).toHaveLength(1);
+    expect(onScreenShare).toHaveBeenCalledWith('yo');
+    // La cámara prioriza movimiento, no texto nítido.
+    expect(camera.videoTrack.contentHint).toBe('motion');
+  });
+
+  it('apagar la cámara suelta la pista y limpia el estado', async () => {
+    const { engine, pc } = await engineWithPeer();
+    const camera = fakeDisplayStream();
+    Object.assign(navigator, {
+      mediaDevices: { getUserMedia: () => Promise.resolve(camera.stream) },
+    });
+    await engine.startCamera();
+
+    await engine.stopCamera();
+
+    expect(camera.stopped).toHaveBeenCalled();
+    expect(engine.getShareKind()).toBeNull();
+    expect(engine.isSharingScreen()).toBe(false);
+    expect(pc.removedTracks).toContain(camera.videoTrack);
+  });
+
+  it('empezar cámara mientras se comparte pantalla apaga primero la pantalla', async () => {
+    const { engine } = await engineWithPeer();
+    const screen = fakeDisplayStream();
+    const camera = fakeDisplayStream();
+    Object.assign(navigator, {
+      mediaDevices: {
+        getDisplayMedia: () => Promise.resolve(screen.stream),
+        getUserMedia: () => Promise.resolve(camera.stream),
+      },
+    });
+    await engine.startScreenShare();
+
+    const ok = await engine.startCamera();
+
+    expect(ok).toBe(true);
+    expect(screen.stopped).toHaveBeenCalled();
+    expect(engine.getShareKind()).toBe('camera');
+    expect(engine.getScreenStream()).toBe(camera.stream);
+  });
+
+  it('cancelar el permiso de cámara no deja el motor compartiendo', async () => {
+    const { engine } = await engineWithPeer();
+    const onError = vi.fn();
+    (engine as unknown as { events: Record<string, unknown> }).events = { onError };
+    Object.assign(navigator, {
+      mediaDevices: {
+        getUserMedia: () => Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })),
+      },
+    });
+
+    const ok = await engine.startCamera();
+
+    expect(ok).toBe(false);
+    expect(engine.getShareKind()).toBeNull();
+    expect(onError).not.toHaveBeenCalled();
+  });
+});

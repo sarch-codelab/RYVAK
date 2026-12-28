@@ -228,8 +228,10 @@ export class VoiceEngine {
   private peers = new Map<string, RTCPeerConnection>();
   private audioEls = new Map<string, HTMLAudioElement>();
   private localStream: MediaStream | null = null;
-  /** Pantalla que este cliente está compartiendo, si la hay. */
+  /** Video que este cliente está compartiendo (pantalla o cámara), si lo hay. */
   private screenStream: MediaStream | null = null;
+  /** De dónde viene el video compartido: pantalla o cámara. */
+  private shareKind: 'screen' | 'camera' | null = null;
   /** Pantalla que llega de otra persona, para pintarla en la UI. */
   private remoteScreen: MediaStream | null = null;
   private remoteScreenOwner: string | null = null;
@@ -279,6 +281,11 @@ export class VoiceEngine {
     return this.screenStream !== null;
   }
 
+  /** Qué video comparto ahora mismo, o `null`. */
+  getShareKind(): 'screen' | 'camera' | null {
+    return this.shareKind;
+  }
+
   /**
    * Comparte la pantalla.
    *
@@ -295,7 +302,10 @@ export class VoiceEngine {
       this.events.onError?.('Este navegador no permite compartir pantalla');
       return false;
     }
-    if (this.screenStream) return true;
+    if (this.screenStream) {
+      if (this.shareKind === 'screen') return true;
+      await this.stopScreenShare();
+    }
 
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -303,6 +313,7 @@ export class VoiceEngine {
         audio: false, // el audio del sistema va aparte y da problemas en Safari
       });
       this.screenStream = stream;
+      this.shareKind = 'screen';
 
       // Si la persona pulsa "dejar de compartir" en el aviso del navegador,
       // hay que enterarse: si no, el track queda colgado y no se apaga solo.
@@ -314,23 +325,7 @@ export class VoiceEngine {
         void this.stopScreenShare();
       });
 
-      // Añadir la pista a las conexiones abiertas y renegociar cada una.
-      this.peers.forEach((pc) => {
-        stream.getTracks().forEach((track) => {
-          const sender = pc.addTrack(track, stream);
-          // ~2,5 Mbps alcanza para 1080p legible sin ahogar la voz, que
-          // comparte la misma conexión.
-          try {
-            const params = sender.getParameters();
-            params.encodings = params.encodings?.length ? params.encodings : [{}];
-            params.encodings[0].maxBitrate = 2_500_000;
-            params.degradationPreference = 'maintain-resolution';
-            void sender.setParameters(params).catch(() => undefined);
-          } catch {
-            /* el navegador decide */
-          }
-        });
-      });
+      this.attachSharedVideo(stream);
       await this.renegotiateAll();
 
       this.events.onScreenShare?.(this.localUserId());
@@ -347,11 +342,84 @@ export class VoiceEngine {
     }
   }
 
+  /**
+   * Comparte la cámara durante la llamada.
+   *
+   * Usa el mismo transporte de video que la pantalla: la pista se añade a
+   * cada conexión y se renegocia. Es lo que funciona en iPhone, donde
+   * `getDisplayMedia` no existe pero la cámara sí.
+   */
+  async startCamera(): Promise<boolean> {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      this.events.onError?.('Este navegador no permite usar la cámara');
+      return false;
+    }
+    if (this.screenStream) {
+      if (this.shareKind === 'camera') return true;
+      await this.stopScreenShare();
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: 'user',
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 24, max: 30 },
+        },
+        audio: false,
+      });
+      this.screenStream = stream;
+      this.shareKind = 'camera';
+      const [video] = stream.getVideoTracks();
+      if (video) video.contentHint = 'motion';
+      video?.addEventListener('ended', () => {
+        void this.stopScreenShare();
+      });
+      this.attachSharedVideo(stream);
+      await this.renegotiateAll();
+      this.events.onScreenShare?.(this.localUserId());
+      return true;
+    } catch (error) {
+      const name = (error as { name?: string } | null)?.name ?? '';
+      if (name !== 'NotAllowedError') {
+        this.events.onError?.('No se pudo abrir la cámara');
+      }
+      return false;
+    }
+  }
+
+  /** Apaga la cámara si es lo que se está compartiendo. */
+  async stopCamera(): Promise<void> {
+    if (this.shareKind === 'camera') await this.stopScreenShare();
+  }
+
+  /** Añade el video compartido a todas las conexiones abiertas. */
+  private attachSharedVideo(stream: MediaStream): void {
+    this.peers.forEach((pc) => {
+      stream.getTracks().forEach((track) => {
+        const sender = pc.addTrack(track, stream);
+        try {
+          const params = sender.getParameters();
+          params.encodings = params.encodings?.length ? params.encodings : [{}];
+          params.encodings[0].maxBitrate = this.shareKind === 'camera' ? 1_200_000 : 2_500_000;
+          // La cámara prioriza que se mueva fluido; la pantalla, que se lea.
+          params.degradationPreference =
+            this.shareKind === 'camera' ? 'maintain-framerate' : 'maintain-resolution';
+          void sender.setParameters(params).catch(() => undefined);
+        } catch {
+          /* el navegador decide */
+        }
+      });
+    });
+  }
+
   /** Deja de compartir y limpia el track de todas las conexiones. */
   async stopScreenShare(): Promise<void> {
     const stream = this.screenStream;
     if (!stream) return;
     this.screenStream = null;
+    this.shareKind = null;
 
     try {
       // `removeTrack` es del RTCPeerConnection, no del sender: hay que
