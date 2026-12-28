@@ -62,7 +62,7 @@ export function DmCallLayer() {
       {notice && (
         <div
           role="status"
-          className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[90] px-4 py-2.5 rounded-xl border border-white/10 bg-(--app-bg-3) text-xs font-medium text-(--app-text) shadow-xl"
+          className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-4 left-1/2 -translate-x-1/2 z-[90] px-4 py-2.5 rounded-xl border border-white/10 bg-(--app-bg-3) text-xs font-medium text-(--app-text) shadow-xl"
         >
           {notice}
         </div>

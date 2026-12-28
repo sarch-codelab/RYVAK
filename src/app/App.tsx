@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { Menu, Search, Settings as SettingsIcon, Users, X } from 'lucide-react';
+import { Menu, Search, Settings as SettingsIcon, Users } from 'lucide-react';
 import {
   actions,
   useAppState,
@@ -912,21 +912,21 @@ export default function App() {
         </main>
 
         {/* Miembros */}
+        {/* En móvil, fondo oscuro para que la lista no parezca un trozo del
+            chat cortado y un toque fuera la cierre. */}
+        {route.name === 'channel' && isMobile && membersOpen && (
+          <div
+            aria-hidden
+            className="fixed inset-0 z-30 bg-black/60"
+            onClick={() => setMembersOpen(false)}
+          />
+        )}
         {route.name === 'channel' && (
           <div
             className={`${
               membersOpen ? 'translate-x-0' : 'translate-x-full'
-            } lg:translate-x-0 transition-transform duration-300 absolute lg:relative z-20 h-full right-0 flex-shrink-0`}
+            } lg:translate-x-0 transition-transform duration-300 fixed lg:relative inset-y-0 right-0 z-40 lg:z-20 h-full flex-shrink-0 shadow-2xl lg:shadow-none`}
           >
-            {isMobile && membersOpen && (
-              <IconButton
-                label="Cerrar lista de miembros"
-                className="absolute top-2 -left-11 bg-(--app-bg-2)"
-                onClick={() => setMembersOpen(false)}
-              >
-                <X className="w-5 h-5" aria-hidden />
-              </IconButton>
-            )}
             <MembersList
               users={state.users}
               onClose={isMobile ? () => setMembersOpen(false) : undefined}

@@ -386,13 +386,17 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
     return 'Iniciando…';
   }, [status, remote, roomName, detail, supported]);
 
+  // En móvil flota por encima de la barra inferior (deja ver y usar la
+  // navegación) y con margen lateral; antes iba pegada a los bordes y tapaba
+  // la barra entera. En escritorio sigue siendo el panel de 380 px abajo a la
+  // derecha.
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-[85] md:inset-x-auto md:right-4 md:bottom-4 md:w-[380px]"
+      className="fixed inset-x-2 bottom-[calc(3.25rem+env(safe-area-inset-bottom,0px))] z-[85] md:inset-x-auto md:right-4 md:bottom-4 md:w-[380px]"
       role="region"
       aria-label={`Voz en ${roomName}`}
     >
-      <div className="bg-(--app-bg-2) border border-white/10 md:rounded-2xl shadow-2xl overflow-hidden">
+      <div className="bg-(--app-bg-2) border border-white/10 rounded-2xl shadow-2xl overflow-hidden max-h-[calc(100dvh-7rem)] overflow-y-auto scrollbar-thin">
         {/* Cabecera */}
         <div className="flex items-center gap-2 px-3 py-2.5 border-b border-white/10">
           <span
@@ -496,7 +500,7 @@ export function VoicePanel({ roomId, roomName, displayName, onClose }: VoicePane
           {/* Sin TURN, la malla solo conecta entre redes "fáciles". Decirlo
               antes de que la persona se quede sin oír a nadie. */}
           {transport === 'mesh' && !isTurnConfigured() && status === 'connected' && (
-            <p className="mt-2 text-[11px] text-[#F5B324]/90 leading-relaxed">
+            <p className="mt-1.5 text-[10px] sm:text-[11px] text-[#F5B324]/90 leading-snug">
               Conexión directa: si alguien está con datos móviles puede que no se oiga. Falta el
               servidor TURN.
             </p>

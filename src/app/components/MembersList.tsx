@@ -79,10 +79,13 @@ export function MembersList({ users, onClose }: MembersListProps) {
   const online = all.filter((u) => u.status !== 'offline' && matches(u));
   const offline = all.filter((u) => u.status === 'offline' && matches(u));
 
+  // En móvil es un cajón lateral que llega hasta arriba y abajo: sin el
+  // relleno de áreas seguras, el título y la X quedaban bajo el reloj/notch
+  // y los últimos miembros bajo el indicador de inicio.
   return (
     <aside
       aria-label="Lista de miembros"
-      className="w-60 bg-(--app-bg-2) border-l border-white/5 flex flex-col h-full"
+      className="w-[min(18rem,85vw)] lg:w-60 bg-(--app-bg-2) border-l border-white/5 flex flex-col h-full pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] lg:pt-0 lg:pb-0"
     >
       <div className="px-3 py-3 border-b border-white/10 flex items-center justify-between">
         <h2 className="text-xs font-semibold text-(--app-text)/70 uppercase tracking-wide">
