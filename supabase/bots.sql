@@ -1,0 +1,490 @@
+-- ===========================================================================
+-- RYVAK Developer — Fase 1: apps, bots, instalaciones y API de bots
+-- ---------------------------------------------------------------------------
+-- Idempotente. Se puede pegar en Supabase → SQL Editor o aplicar como
+-- migración. La API se expone como RPC:
+--
+--   POST {SUPABASE_URL}/rest/v1/rpc/nx_bot_api
+--   Headers: apikey: <anon>, Content-Type: application/json
+--   Body: { "p_token": "ryv_...", "p_method": "POST",
+--           "p_path": "channels/<id>/messages",
+--           "p_body": { "content": "Hola" } }
+--
+-- Cada bot tiene una cuenta técnica en auth.users (sin acceso a login) para
+-- que pueda ser miembro del servidor y autor de mensajes. El token se guarda
+-- solo como hash SHA-256 en nx_bot_tokens, tabla que no se puede leer desde
+-- el navegador.
+-- ===========================================================================
+
+create extension if not exists "pgcrypto";
+
+-- Identifica cuentas técnicas de bots en el perfil (para la etiqueta BOT).
+alter table public.nx_profiles
+  add column if not exists is_bot boolean not null default false;
+
+-- ---------------------------------------------------------------------------
+-- Tablas
+-- ---------------------------------------------------------------------------
+create table if not exists public.nx_bot_apps (
+  id          uuid primary key default gen_random_uuid(),
+  owner_id    uuid not null references auth.users(id) on delete cascade,
+  name        text not null check (char_length(name) between 1 and 80),
+  description text,
+  icon_url    text,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create index if not exists nx_bot_apps_owner_idx on public.nx_bot_apps (owner_id);
+
+create table if not exists public.nx_bots (
+  id          uuid primary key default gen_random_uuid(),
+  app_id      uuid not null unique references public.nx_bot_apps(id) on delete cascade,
+  -- Cuenta técnica del bot. No tiene contraseña de acceso.
+  user_id     uuid not null unique references auth.users(id) on delete cascade,
+  name        text not null check (char_length(name) between 1 and 80),
+  permissions text[] not null default array['read_messages', 'send_messages']
+    check (
+      permissions <@ array['read_messages', 'send_messages', 'manage_messages', 'add_reactions', 'read_members']
+      and cardinality(permissions) > 0
+    ),
+  enabled     boolean not null default true,
+  last_used_at timestamptz,
+  created_at  timestamptz not null default now()
+);
+
+-- El token solo se guarda como hash. Sin políticas RLS y sin permisos para
+-- anon/authenticated: únicamente lo tocan las funciones seguridad definer.
+create table if not exists public.nx_bot_tokens (
+  bot_id       uuid primary key references public.nx_bots(id) on delete cascade,
+  token_hash   text not null unique,
+  token_prefix text not null,
+  created_at   timestamptz not null default now()
+);
+
+create table if not exists public.nx_bot_installations (
+  space_id     uuid not null references public.nx_spaces(id) on delete cascade,
+  bot_id       uuid not null references public.nx_bots(id) on delete cascade,
+  installed_by uuid references auth.users(id) on delete set null,
+  permissions  text[] not null default array['read_messages', 'send_messages']
+    check (
+      permissions <@ array['read_messages', 'send_messages', 'manage_messages', 'add_reactions', 'read_members']
+      and cardinality(permissions) > 0
+    ),
+  created_at   timestamptz not null default now(),
+  primary key (space_id, bot_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- RLS
+-- ---------------------------------------------------------------------------
+alter table public.nx_bot_apps enable row level security;
+alter table public.nx_bots enable row level security;
+alter table public.nx_bot_tokens enable row level security;
+alter table public.nx_bot_installations enable row level security;
+
+revoke all on public.nx_bot_tokens from anon, authenticated;
+
+drop policy if exists nx_bot_apps_owner on public.nx_bot_apps;
+create policy nx_bot_apps_owner on public.nx_bot_apps
+  for all to authenticated
+  using (owner_id = auth.uid())
+  with check (owner_id = auth.uid());
+
+drop policy if exists nx_bots_owner_read on public.nx_bots;
+create policy nx_bots_owner_read on public.nx_bots
+  for select to authenticated
+  using (exists (
+    select 1 from public.nx_bot_apps a
+    where a.id = nx_bots.app_id and a.owner_id = auth.uid()
+  ));
+
+drop policy if exists nx_bots_owner_update on public.nx_bots;
+create policy nx_bots_owner_update on public.nx_bots
+  for update to authenticated
+  using (exists (
+    select 1 from public.nx_bot_apps a
+    where a.id = nx_bots.app_id and a.owner_id = auth.uid()
+  ))
+  with check (exists (
+    select 1 from public.nx_bot_apps a
+    where a.id = nx_bots.app_id and a.owner_id = auth.uid()
+  ));
+
+drop policy if exists nx_bot_installations_read on public.nx_bot_installations;
+create policy nx_bot_installations_read on public.nx_bot_installations
+  for select to authenticated
+  using (
+    exists (
+      select 1 from public.nx_bot_apps a
+      join public.nx_bots b on b.app_id = a.id
+      where b.id = nx_bot_installations.bot_id and a.owner_id = auth.uid()
+    )
+    or exists (
+      select 1 from public.nx_spaces s
+      where s.id = nx_bot_installations.space_id
+        and (
+          s.owner_id = auth.uid()
+          or exists (
+            select 1 from public.nx_members m
+            where m.space_id = s.id and m.user_id = auth.uid()
+          )
+        )
+    )
+  );
+
+-- ---------------------------------------------------------------------------
+-- Crear app + bot y devolver el token UNA vez (solo usuarios con sesión).
+-- ---------------------------------------------------------------------------
+create or replace function public.nx_bot_create_app(
+  p_name text,
+  p_bot_name text default null,
+  p_permissions text[] default array['read_messages', 'send_messages']
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_name text := trim(coalesce(p_name, ''));
+  v_bot_name text;
+  v_perms text[] := coalesce(p_permissions, array['read_messages', 'send_messages']);
+  v_allowed text[] := array['read_messages', 'send_messages', 'manage_messages', 'add_reactions', 'read_members'];
+  v_app_id uuid;
+  v_bot_id uuid := gen_random_uuid();
+  v_user_id uuid := gen_random_uuid();
+  v_token text;
+  v_handle text;
+begin
+  if v_uid is null then
+    raise exception using errcode = 'PT401', message = 'Inicia sesión para crear una aplicación';
+  end if;
+  if char_length(v_name) < 1 or char_length(v_name) > 80 then
+    raise exception using errcode = 'PT400', message = 'El nombre de la app debe tener entre 1 y 80 caracteres';
+  end if;
+  v_bot_name := trim(coalesce(nullif(p_bot_name, ''), v_name));
+  if char_length(v_bot_name) < 1 or char_length(v_bot_name) > 80 then
+    raise exception using errcode = 'PT400', message = 'El nombre del bot debe tener entre 1 y 80 caracteres';
+  end if;
+  if cardinality(v_perms) = 0 or not (v_perms <@ v_allowed) then
+    raise exception using errcode = 'PT400', message = 'Permisos no válidos';
+  end if;
+
+  insert into public.nx_bot_apps (owner_id, name)
+  values (v_uid, v_name)
+  returning id into v_app_id;
+
+  -- Cuenta técnica: sin correo real ni acceso a login.
+  v_handle := 'bot.' || replace(substr(v_bot_id::text, 1, 8), '-', '');
+  insert into auth.users (
+    instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+    raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+    confirmation_token, recovery_token, email_change_token_new, email_change
+  )
+  values (
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    v_user_id,
+    'authenticated',
+    'authenticated',
+    'bot+' || v_bot_id::text || '@bots.ryvak.local',
+    extensions.crypt(encode(extensions.gen_random_bytes(32), 'hex'), extensions.gen_salt('bf')),
+    now(),
+    '{"provider":"bot","providers":[]}'::jsonb,
+    jsonb_build_object('display_name', v_bot_name, 'handle', v_handle, 'is_bot', true),
+    now(),
+    now(),
+    encode(extensions.gen_random_bytes(16), 'hex'),
+    encode(extensions.gen_random_bytes(16), 'hex'),
+    encode(extensions.gen_random_bytes(16), 'hex'),
+    ''
+  );
+
+  -- El trigger nx_handle_new_user crea el perfil; se marca como bot.
+  update public.nx_profiles
+  set display_name = v_bot_name, is_bot = true, updated_at = now()
+  where id = v_user_id;
+
+  v_token := 'ryv_' || encode(extensions.gen_random_bytes(24), 'hex');
+
+  insert into public.nx_bots (id, app_id, user_id, name, permissions)
+  values (v_bot_id, v_app_id, v_user_id, v_bot_name, v_perms);
+
+  insert into public.nx_bot_tokens (bot_id, token_hash, token_prefix)
+  values (v_bot_id, encode(extensions.digest(v_token, 'sha256'), 'hex'), left(v_token, 8));
+
+  return jsonb_build_object(
+    'app_id', v_app_id,
+    'bot_id', v_bot_id,
+    'user_id', v_user_id,
+    'token', v_token
+  );
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Instalar un bot en un servidor (solo dueño o administrador del servidor).
+-- ---------------------------------------------------------------------------
+create or replace function public.nx_bot_install(
+  p_bot_id uuid,
+  p_space_id uuid,
+  p_permissions text[] default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_bot public.nx_bots%rowtype;
+  v_perms text[];
+  v_role text;
+  v_is_owner boolean;
+  v_inst public.nx_bot_installations%rowtype;
+begin
+  if v_uid is null then
+    raise exception using errcode = 'PT401', message = 'Inicia sesión para añadir un bot';
+  end if;
+
+  select * into v_bot from public.nx_bots where id = p_bot_id;
+  if not found then
+    raise exception using errcode = 'PT404', message = 'Bot no encontrado';
+  end if;
+  if not v_bot.enabled then
+    raise exception using errcode = 'PT403', message = 'El bot está desactivado';
+  end if;
+
+  select exists(
+    select 1 from public.nx_spaces where id = p_space_id and owner_id = v_uid
+  ) into v_is_owner;
+  if not v_is_owner then
+    select role into v_role from public.nx_members
+    where space_id = p_space_id and user_id = v_uid;
+  end if;
+
+  if not v_is_owner and coalesce(v_role, '') not in ('owner', 'admin') then
+    raise exception using errcode = 'PT403', message = 'Solo el dueño o un administrador puede añadir bots';
+  end if;
+
+  v_perms := coalesce(p_permissions, v_bot.permissions);
+  if cardinality(v_perms) = 0 or not (v_perms <@ v_bot.permissions) then
+    raise exception using errcode = 'PT400', message = 'Permisos no válidos para este bot';
+  end if;
+
+  insert into public.nx_bot_installations (space_id, bot_id, installed_by, permissions)
+  values (p_space_id, p_bot_id, v_uid, v_perms)
+  on conflict (space_id, bot_id) do update
+    set permissions = excluded.permissions,
+        installed_by = excluded.installed_by
+  returning * into v_inst;
+
+  insert into public.nx_members (space_id, user_id, role)
+  values (p_space_id, v_bot.user_id, 'member')
+  on conflict (space_id, user_id) do nothing;
+
+  return jsonb_build_object(
+    'space_id', v_inst.space_id,
+    'bot_id', v_inst.bot_id,
+    'permissions', v_inst.permissions,
+    'installed_at', v_inst.created_at
+  );
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- API de bots: una sola puerta RPC. El token viaja en el cuerpo y se valida
+-- contra el hash SHA-256. Se llama con la llave anon (sin sesión de usuario).
+-- ---------------------------------------------------------------------------
+create or replace function public.nx_bot_api(
+  p_token text,
+  p_method text,
+  p_path text,
+  p_body jsonb default '{}'::jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_hash text;
+  v_bot public.nx_bots%rowtype;
+  v_method text := upper(coalesce(nullif(trim(p_method), ''), 'GET'));
+  v_path text := trim(both '/' from coalesce(p_path, ''));
+  v_parts text[];
+  v_body jsonb := coalesce(p_body, '{}'::jsonb);
+  v_limit int;
+  v_space uuid;
+  v_channel public.nx_channels%rowtype;
+  v_inst public.nx_bot_installations%rowtype;
+  v_content text;
+  v_msg public.nx_messages%rowtype;
+begin
+  if p_token is null or p_token = '' then
+    raise exception using errcode = 'PT401', message = 'Falta el token del bot';
+  end if;
+
+  v_hash := encode(extensions.digest(p_token, 'sha256'), 'hex');
+  select b.* into v_bot
+  from public.nx_bots b
+  join public.nx_bot_tokens t on t.bot_id = b.id
+  where t.token_hash = v_hash;
+
+  if not found then
+    raise exception using errcode = 'PT401', message = 'Token de bot inválido';
+  end if;
+  if not v_bot.enabled then
+    raise exception using errcode = 'PT403', message = 'El bot está desactivado';
+  end if;
+
+  update public.nx_bots set last_used_at = now() where id = v_bot.id;
+
+  -- GET /me
+  if v_method = 'GET' and v_path = 'me' then
+    return jsonb_build_object(
+      'id', v_bot.id,
+      'app_id', v_bot.app_id,
+      'user_id', v_bot.user_id,
+      'name', v_bot.name,
+      'permissions', v_bot.permissions,
+      'enabled', v_bot.enabled
+    );
+  end if;
+
+  -- GET /me/spaces
+  if v_method = 'GET' and v_path = 'me/spaces' then
+    return jsonb_build_object(
+      'spaces',
+      coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id', s.id,
+          'name', s.name,
+          'icon', s.icon,
+          'permissions', i.permissions,
+          'installed_at', i.created_at
+        ) order by s.name)
+        from public.nx_bot_installations i
+        join public.nx_spaces s on s.id = i.space_id
+        where i.bot_id = v_bot.id
+      ), '[]'::jsonb)
+    );
+  end if;
+
+  -- GET /me/spaces/:spaceId/channels (o /spaces/:spaceId/channels)
+  if v_method = 'GET' and v_path ~ '^(me/)?spaces/[0-9a-fA-F-]{36}/channels$' then
+    v_parts := string_to_array(v_path, '/');
+    v_space := (case when v_parts[1] = 'me' then v_parts[3] else v_parts[2] end)::uuid;
+
+    select * into v_inst from public.nx_bot_installations
+    where bot_id = v_bot.id and space_id = v_space;
+    if not found then
+      raise exception using errcode = 'PT403', message = 'El bot no está instalado en ese servidor';
+    end if;
+    if not ('read_messages' = any(v_inst.permissions)) then
+      raise exception using errcode = 'PT403', message = 'Falta el permiso read_messages';
+    end if;
+
+    return jsonb_build_object(
+      'channels',
+      coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id', c.id,
+          'name', c.name,
+          'kind', c.kind,
+          'position', c.position,
+          'topic', c.topic
+        ) order by c.position, c.name)
+        from public.nx_channels c
+        where c.space_id = v_space and c.kind = 'text'
+      ), '[]'::jsonb)
+    );
+  end if;
+
+  -- /channels/:channelId/messages
+  if v_path ~ '^channels/[0-9a-fA-F-]{36}/messages$' then
+    v_parts := string_to_array(v_path, '/');
+    select * into v_channel from public.nx_channels where id = v_parts[2]::uuid;
+    if not found then
+      raise exception using errcode = 'PT404', message = 'Canal no encontrado';
+    end if;
+
+    select * into v_inst from public.nx_bot_installations
+    where bot_id = v_bot.id and space_id = v_channel.space_id;
+    if not found then
+      raise exception using errcode = 'PT403', message = 'El bot no está instalado en ese servidor';
+    end if;
+
+    if v_method = 'GET' then
+      if not ('read_messages' = any(v_inst.permissions)) then
+        raise exception using errcode = 'PT403', message = 'Falta el permiso read_messages';
+      end if;
+      v_limit := greatest(1, least(coalesce((v_body->>'limit')::int, 50), 100));
+      return jsonb_build_object(
+        'messages',
+        coalesce((
+          select jsonb_agg(jsonb_build_object(
+            'id', m.id,
+            'conversation_id', m.conversation_id,
+            'author_id', m.author_id,
+            'author_name', m.author_name,
+            'content', m.content,
+            'created_at', m.created_at
+          ) order by m.created_at asc)
+          from (
+            select id, conversation_id, author_id, author_name, content, created_at
+            from public.nx_messages
+            where conversation_id = v_channel.id::text
+            order by created_at desc
+            limit v_limit
+          ) m
+        ), '[]'::jsonb)
+      );
+    elsif v_method = 'POST' then
+      if not ('send_messages' = any(v_inst.permissions)) then
+        raise exception using errcode = 'PT403', message = 'Falta el permiso send_messages';
+      end if;
+      if v_channel.kind <> 'text' then
+        raise exception using errcode = 'PT400', message = 'Solo se puede escribir en canales de texto';
+      end if;
+      v_content := trim(coalesce(v_body->>'content', ''));
+      if char_length(v_content) < 1 or char_length(v_content) > 4000 then
+        raise exception using errcode = 'PT400', message = 'El mensaje debe tener entre 1 y 4000 caracteres';
+      end if;
+
+      insert into public.nx_messages (conversation_id, space_id, author_id, author_name, content)
+      values (v_channel.id::text, v_channel.space_id, v_bot.user_id, v_bot.name, v_content)
+      returning * into v_msg;
+
+      return jsonb_build_object(
+        'message', jsonb_build_object(
+          'id', v_msg.id,
+          'conversation_id', v_msg.conversation_id,
+          'space_id', v_msg.space_id,
+          'author_id', v_msg.author_id,
+          'author_name', v_msg.author_name,
+          'content', v_msg.content,
+          'created_at', v_msg.created_at
+        )
+      );
+    else
+      raise exception using errcode = 'PT405', message = 'Método no permitido';
+    end if;
+  end if;
+
+  raise exception using errcode = 'PT404', message = 'Ruta no encontrada';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Permisos de ejecución
+-- ---------------------------------------------------------------------------
+revoke all on function public.nx_bot_create_app(text, text, text[]) from public;
+grant execute on function public.nx_bot_create_app(text, text, text[]) to authenticated;
+
+revoke all on function public.nx_bot_install(uuid, uuid, text[]) from public;
+grant execute on function public.nx_bot_install(uuid, uuid, text[]) to authenticated;
+
+revoke all on function public.nx_bot_api(text, text, text, jsonb) from public;
+grant execute on function public.nx_bot_api(text, text, text, jsonb) to anon, authenticated;
