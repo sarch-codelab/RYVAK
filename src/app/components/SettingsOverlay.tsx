@@ -167,7 +167,7 @@ function NotificationsSection() {
 
   return (
     <div className="max-w-2xl space-y-5">
-    <section className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+    <section className="bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
       <h3 className="font-semibold text-(--app-text) mb-1">Sonido de mensajes</h3>
       <p className="text-sm text-(--app-text)/70 mb-4">
         Suena cuando llega un mensaje de otra persona. Es el mismo motivo que el tono de llamada, en
@@ -204,6 +204,7 @@ function NotificationsSection() {
               setMessageVolume(value / 100);
             }}
             onMouseUp={() => void playMessageSound()}
+            onTouchEnd={() => void playMessageSound()}
             aria-label="Volumen del sonido de mensajes"
             className="w-32 accent-[#7C3AED] disabled:opacity-40"
           />
@@ -218,7 +219,7 @@ function NotificationsSection() {
             setTestDone(played ? 'ok' : 'blocked');
             window.setTimeout(() => setTestDone(null), 3000);
           }}
-          className="px-3 py-1.5 rounded-lg bg-(--app-bg-3) hover:bg-(--app-bg-4) text-sm text-(--app-text) transition-colors"
+          className="px-3 py-2 sm:py-1.5 rounded-lg bg-(--app-bg-3) hover:bg-(--app-bg-4) text-sm text-(--app-text) transition-colors"
         >
           Probar sonido
         </button>
@@ -232,7 +233,7 @@ function NotificationsSection() {
       {testDone === 'ok' && <p className="mt-3 text-xs text-[#A3F51E]">Ahí lo tienes.</p>}
     </section>
 
-    <section className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+    <section className="bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
       <h3 className="font-semibold text-(--app-text) mb-1">Notificaciones del sistema</h3>
       <p className="text-sm text-(--app-text)/70 mb-4">
         Recibe un aviso en el móvil o en el escritorio cuando te escriban, aunque la app esté cerrada.
@@ -265,9 +266,9 @@ function NotificationsSection() {
       )}
 
       {state === 'subscribed' && (
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="text-sm text-[#A3F51E] flex items-center gap-2">
-            <Check className="w-4 h-4" aria-hidden /> Activadas en este dispositivo
+            <Check className="w-4 h-4 flex-shrink-0" aria-hidden /> Activadas en este dispositivo
           </span>
           <button
             type="button"
@@ -497,7 +498,7 @@ export function SettingsOverlay({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-md animate-in fade-in duration-150 pt-[env(safe-area-inset-top)]"
+      className="settings-overlay fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-black/70 backdrop-blur-md animate-in fade-in duration-150"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -507,10 +508,10 @@ export function SettingsOverlay({
         role="dialog"
         aria-modal="true"
         aria-label="Configuración"
-        className="w-full max-w-5xl h-[92vh] sm:h-[85vh] bg-(--app-bg-1) rounded-t-2xl sm:rounded-2xl shadow-2xl border border-white/10 flex overflow-hidden"
+        className="settings-panel w-full max-w-5xl h-[100dvh] sm:h-[85dvh] bg-(--app-bg-1) rounded-none sm:rounded-2xl shadow-2xl border border-white/10 flex overflow-hidden"
       >
         {/* Navegación */}
-        <nav aria-label="Secciones de configuración" className="hidden sm:block w-60 bg-(--app-bg-2) p-3 border-r border-white/10 flex-shrink-0">
+        <nav aria-label="Secciones de configuración" className="settings-nav hidden sm:block w-60 bg-(--app-bg-2) p-3 border-r border-white/10 flex-shrink-0 overflow-y-auto scrollbar-thin">
           <h2 className="text-xs font-semibold text-(--app-text)/70 uppercase tracking-wide px-2 mb-3">
             Configuración
           </h2>
@@ -537,14 +538,14 @@ export function SettingsOverlay({
 
         <div className="flex-1 flex flex-col min-w-0">
           {/* Tabs móvil */}
-          <div className="sm:hidden flex gap-2 overflow-x-auto px-3 py-2 border-b border-white/10">
+          <div className="settings-tabs sm:hidden flex gap-2 overflow-x-auto scrollbar-none px-3 pt-[calc(0.625rem+env(safe-area-inset-top))] pb-2.5 border-b border-white/10">
             {categories.map((cat, idx) => (
               <button
                 key={cat.label}
                 type="button"
                 onClick={() => setCategory(idx)}
                 aria-current={category === idx ? 'page' : undefined}
-                className={`flex-shrink-0 px-3 py-1.5 rounded-lg text-xs ${
+                className={`flex-shrink-0 whitespace-nowrap px-3.5 py-2 rounded-lg text-[13px] ${
                   category === idx ? 'bg-(--app-bg-3) text-white' : 'text-(--app-text)/70'
                 }`}
               >
@@ -553,7 +554,7 @@ export function SettingsOverlay({
             ))}
           </div>
 
-          <header className="h-14 px-4 flex items-center justify-between border-b border-white/10">
+          <header className="settings-header h-12 sm:h-14 px-4 flex items-center justify-between border-b border-white/10 flex-shrink-0">
             <h2 className="font-bold text-(--app-text)">{categories[category].label}</h2>
             <IconButton label="Cerrar configuración" onClick={onClose}>
               <X className="w-5 h-5" aria-hidden />
@@ -564,7 +565,7 @@ export function SettingsOverlay({
               del menú deja este panel vacío. */}
           <div
             data-settings-panel
-            className="flex-1 overflow-y-auto p-4 sm:p-6 scrollbar-thin"
+            className="flex-1 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:p-6 scrollbar-thin overscroll-contain"
           >
             {error && (
               <div role="alert" className="mb-4 px-3 py-2 rounded-lg bg-[#F04452]/15 border border-[#F04452]/40 text-sm text-[#ff8a8d]">
@@ -632,8 +633,9 @@ export function SettingsOverlay({
                             <span aria-hidden>{state.profile.name.slice(0, 2).toUpperCase()}</span>
                           )}
                         </div>
-                        <label className="absolute inset-0 rounded-full bg-black/60 opacity-0 hover:opacity-100 focus-within:opacity-100 flex items-center justify-center cursor-pointer transition-opacity">
-                          <span className="text-[10px] text-white font-semibold">Cambiar</span>
+                        {/* En móvil no hay hover: el botón tiene que verse siempre. */}
+                        <label className="absolute inset-0 rounded-full bg-black/55 sm:bg-black/60 opacity-100 sm:opacity-0 sm:hover:opacity-100 sm:focus-within:opacity-100 flex items-center justify-center cursor-pointer transition-opacity">
+                          <span className="text-[11px] sm:text-[10px] text-white font-semibold">Cambiar</span>
                           <input
                             type="file"
                             accept={ACCEPTED_TYPES.join(',')}
@@ -675,7 +677,7 @@ export function SettingsOverlay({
                     >
                       O pega el enlace de una imagen o un GIF
                     </label>
-                    <div className="flex gap-2">
+                    <div className="flex flex-col gap-2 sm:flex-row">
                       <input
                         id="banner-link"
                         type="url"
@@ -697,7 +699,7 @@ export function SettingsOverlay({
                         type="button"
                         onClick={() => void setBannerFromLink()}
                         disabled={linkBusy || photoBusy !== null || !bannerLink.trim()}
-                        className="px-3 py-2 rounded-lg bg-[#1A1A1D] border border-white/10 text-sm font-medium text-(--app-text) hover:bg-[#242428] disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap"
+                        className="px-3 py-2 rounded-lg bg-[#1A1A1D] border border-white/10 text-sm font-medium text-(--app-text) hover:bg-[#242428] disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap sm:w-auto"
                       >
                         {linkBusy ? 'Buscando…' : 'Usar enlace'}
                       </button>
@@ -770,7 +772,7 @@ export function SettingsOverlay({
 
             {category === 1 && (
               <div className="max-w-2xl space-y-5">
-                <section className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+                <section className="bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
                   <h3 className="font-semibold text-(--app-text) mb-1">Tema</h3>
                   <p className="text-sm text-(--app-text)/70 mb-4">
                     Se aplica al instante y se recuerda en este navegador.
@@ -808,7 +810,7 @@ export function SettingsOverlay({
                   </div>
                 </section>
 
-                <section className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+                <section className="bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
                   <h3 className="font-semibold text-(--app-text) mb-1">Restablecer</h3>
                   <p className="text-sm text-(--app-text)/70 mb-3">
                     Esto solo afecta a este navegador: borra lo guardado en local y vuelve a
@@ -837,7 +839,7 @@ export function SettingsOverlay({
                   title="Privacidad"
                   text="Tu cuenta, tus espacios y tus mensajes se guardan en el servidor de la app para que los vean los demás miembros. No hay analítica ni rastreadores de terceros."
                 />
-                <div className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10 space-y-3">
+                <div className="bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10 space-y-3">
                   <h3 className="font-semibold text-(--app-text)">Qué se guarda</h3>
                   <ul className="text-sm text-(--app-text)/70 space-y-1.5 list-disc pl-5">
                     <li>Cuenta: correo, nombre visible y usuario.</li>
@@ -852,7 +854,7 @@ export function SettingsOverlay({
             )}
 
             {category === 4 && (
-              <section className="max-w-2xl bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+              <section className="max-w-2xl bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
                 <h3 className="font-semibold text-(--app-text) mb-3">Atajos de teclado</h3>
                 <ul className="space-y-2">
                   {shortcuts.map((s) => (
@@ -878,7 +880,7 @@ export function SettingsOverlay({
                 pulsaba y no pasaba nada. */}
             {category === 5 && (
               <div className="max-w-2xl space-y-4">
-                <section className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+                <section className="bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
                   <h3 className="font-semibold text-(--app-text) mb-1">Comportamiento</h3>
                   <p className="text-sm text-(--app-text)/70 mb-4">
                     Cómo se escriben y se envían los mensajes.
@@ -912,7 +914,7 @@ export function SettingsOverlay({
                     </li>
                   </ul>
                 </section>
-                <section className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+                <section className="bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
                   <h3 className="font-semibold text-(--app-text) mb-1">Formato</h3>
                   <p className="text-sm text-(--app-text)/70">
                     Los mensajes se muestran tal cual se escriben, sin markdown: no hay
@@ -942,7 +944,7 @@ export function SettingsOverlay({
                     </button>
                   </div>
                 )}
-                <div className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+                <div className="bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
                   <h3 className="font-semibold text-(--app-text) mb-1">Tu cuenta</h3>
                   {account ? (
                     <>
@@ -962,6 +964,7 @@ export function SettingsOverlay({
                         mensajes de Discord no se copian aquí — la API de Discord no los da con
                         el permiso de inicio de sesión.
                       </p>
+                      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                       <button
                         type="button"
                         onClick={async () => {
@@ -997,10 +1000,11 @@ export function SettingsOverlay({
                           setNotice('Se borraron las credenciales guardadas de este navegador.');
                           onClose();
                         }}
-                        className="ml-2 px-3 py-2 rounded-lg bg-transparent border border-white/15 text-sm text-(--app-text)/70 hover:text-(--app-text) hover:border-white/30 transition-colors"
+                        className="px-3 py-2 rounded-lg bg-transparent border border-white/15 text-sm text-(--app-text)/70 hover:text-(--app-text) hover:border-white/30 transition-colors"
                       >
                         Borrar datos de cuenta
                       </button>
+                      </div>
                     </>
                   ) : (
                     <>
@@ -1020,7 +1024,7 @@ export function SettingsOverlay({
                   )}
                 </div>
 
-                <div className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+                <div className="bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
                   <h3 className="font-semibold text-(--app-text) mb-1">Tus datos</h3>
                   <p className="text-sm text-(--app-text)/70 mb-1 leading-relaxed">
                     Descarga un archivo JSON con tu perfil y los espacios de los que eres dueño:
@@ -1053,9 +1057,9 @@ export function SettingsOverlay({
                         setExporting(false);
                       }
                     }}
-                    className="mt-3 px-3 py-2 rounded-lg bg-(--app-bg-3) text-sm text-(--app-text) hover:bg-(--app-bg-4) disabled:opacity-50 disabled:pointer-events-none flex items-center gap-2"
+                    className="mt-3 w-full sm:w-auto px-3 py-2 rounded-lg bg-(--app-bg-3) text-sm text-(--app-text) hover:bg-(--app-bg-4) disabled:opacity-50 disabled:pointer-events-none flex items-center justify-center sm:justify-start gap-2 text-left"
                   >
-                    <Download className="w-4 h-4" aria-hidden />
+                    <Download className="w-4 h-4 flex-shrink-0" aria-hidden />
                     {exporting ? 'Preparando…' : 'Descargar mis datos (JSON)'}
                   </button>
                   {exportError && (
@@ -1073,7 +1077,7 @@ export function SettingsOverlay({
                   sirve la app desde caché. Aquí se ve el build real y hay un
                   botón que borra esa caché y recarga.
                 */}
-                <div className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+                <div className="bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
                   <h3 className="font-semibold text-(--app-text) mb-1">Versión que estás viendo</h3>
                   <p className="text-xs text-(--app-text)/55 mb-3 leading-relaxed">
                     Si no ves un cambio recién publicado, casi siempre es la copia guardada
@@ -1100,7 +1104,7 @@ export function SettingsOverlay({
 
                 <BackendStatusCard />
 
-                <div className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+                <div className="bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
                   <h3 className="font-semibold text-(--app-text) mb-2">Cómo conectar tu Supabase</h3>
                   <ol className="text-xs text-(--app-text)/70 space-y-1.5 list-decimal list-inside leading-relaxed">
                     <li>Crea un proyecto en supabase.com (el plan gratuito sirve).</li>
@@ -1121,7 +1125,7 @@ export function SettingsOverlay({
 
 function Section({ title, text }: { title: string; text: string }) {
   return (
-    <section className="max-w-2xl bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+    <section className="max-w-2xl bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
       <h3 className="font-semibold text-(--app-text) mb-2">{title}</h3>
       <p className="text-sm text-(--app-text)/75 leading-relaxed">{text}</p>
     </section>
@@ -1169,7 +1173,7 @@ function BackendStatusCard() {
         : 'Inicia sesión para que tus mensajes se guarden en la base de datos.';
 
   return (
-    <div className="bg-(--app-bg-2) rounded-xl p-5 border border-white/10">
+    <div className="bg-(--app-bg-2) rounded-xl p-4 sm:p-5 border border-white/10">
       <h3 className="font-semibold text-(--app-text) mb-2">Estado del backend</h3>
       <div className="flex items-center gap-2 mb-2">
         <span className={`w-2 h-2 rounded-full ${dot}`} aria-hidden />

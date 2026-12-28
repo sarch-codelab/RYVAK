@@ -345,3 +345,46 @@ select {
     font-size: 16px;
   }
 }
+
+/*
+ * Ajustes en teléfono en horizontal (poca altura).
+ *
+ * Con el ancho de un iPhone tumbado (844 px) se activaba el diseño de
+ * escritorio: menú lateral de 240 px, sin pestañas y un panel de 85vh que
+ * dejaba el contenido en unos 330 px de alto. En pantallas bajas se usa
+ * pantalla completa con las pestañas arriba, como en vertical.
+ */
+@media (max-height: 560px) {
+  .settings-overlay {
+    align-items: stretch !important;
+  }
+  .settings-panel {
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    max-width: none !important;
+    border-radius: 0 !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
+  }
+  .settings-nav {
+    display: none !important;
+  }
+  .settings-tabs {
+    display: flex !important;
+  }
+  .settings-header {
+    height: 2.75rem;
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  }
+  /* En horizontal el notch queda a un lado: el contenido no puede ir debajo. */
+  .settings-tabs {
+    padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+  }
+  .settings-panel [data-settings-panel] {
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  }
+}
