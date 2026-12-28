@@ -1,0 +1,840 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bot,
+  Check,
+  Code2,
+  Copy,
+  KeyRound,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Server,
+  ShieldCheck,
+  TriangleAlert,
+} from 'lucide-react';
+import { Modal } from '../ui/Modal';
+import {
+  createBotApp,
+  installBotOnSpace,
+  listAdminSpaces,
+  listBotApps,
+  permissionLabel,
+  type AdminSpace,
+  type BotApp,
+  type CreatedBot,
+} from '../../lib/developer';
+
+const dateFormatter = new Intl.DateTimeFormat('es', {
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+});
+
+function formatDate(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '—' : dateFormatter.format(date);
+}
+
+function serverCountLabel(count: number): string {
+  return count === 1 ? '1 servidor' : `${count} servidores`;
+}
+
+function CopyButton({
+  value,
+  field,
+  label,
+  copied,
+  onCopy,
+}: {
+  value: string;
+  field: string;
+  label: string;
+  copied: string | null;
+  onCopy: (value: string, field: string) => void;
+}) {
+  const active = copied === field;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={() => onCopy(value, field)}
+      className={`inline-flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-semibold transition-colors flex-shrink-0 ${
+        active
+          ? 'bg-[#A3F51E]/15 text-[#A3F51E]'
+          : 'bg-(--app-bg-3) text-(--app-text)/70 hover:text-(--app-text)'
+      }`}
+    >
+      {active ? (
+        <Check className="w-3.5 h-3.5" aria-hidden />
+      ) : (
+        <Copy className="w-3.5 h-3.5" aria-hidden />
+      )}
+      {active ? 'Copiado' : 'Copiar'}
+    </button>
+  );
+}
+
+/**
+ * Panel de RYVAK Developer (Fase 1).
+ *
+ * Lista las apps del usuario, crea app + bot, muestra el token una sola vez y
+ * permite invitar el bot a un servidor donde sea dueño o administrador.
+ */
+export function DeveloperView() {
+  const [apps, setApps] = useState<BotApp[]>([]);
+  const [spaces, setSpaces] = useState<AdminSpace[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
+  const [tab, setTab] = useState<'general' | 'bot'>('general');
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [appName, setAppName] = useState('');
+  const [botName, setBotName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const [freshToken, setFreshToken] = useState<CreatedBot | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const copyTimer = useRef<number | null>(null);
+
+  const [spaceChoice, setSpaceChoice] = useState('');
+  const [installing, setInstalling] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteOk, setInviteOk] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    const [appsResult, spacesResult] = await Promise.all([listBotApps(), listAdminSpaces()]);
+    if (appsResult.ok) {
+      setApps(appsResult.data);
+      setSelectedAppId((prev) =>
+        prev && appsResult.data.some((app) => app.id === prev)
+          ? prev
+          : (appsResult.data[0]?.id ?? null),
+      );
+    } else {
+      setLoadError(appsResult.error);
+    }
+    if (spacesResult.ok) {
+      setSpaces(spacesResult.data);
+    } else if (appsResult.ok) {
+      setLoadError(spacesResult.error);
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(
+    () => () => {
+      if (copyTimer.current) window.clearTimeout(copyTimer.current);
+    },
+    [],
+  );
+
+  const selected = useMemo(
+    () => apps.find((app) => app.id === selectedAppId) ?? null,
+    [apps, selectedAppId],
+  );
+
+  const availableSpaces = useMemo(() => {
+    const installed = new Set(selected?.installations.map((inst) => inst.spaceId) ?? []);
+    return spaces.filter((space) => !installed.has(space.id));
+  }, [spaces, selected]);
+
+  // Al cambiar de app se limpian los avisos de invitación.
+  useEffect(() => {
+    setInviteError(null);
+    setInviteOk(null);
+  }, [selectedAppId]);
+
+  // El selector siempre apunta a un servidor donde el bot aún no está.
+  useEffect(() => {
+    setSpaceChoice((prev) =>
+      availableSpaces.some((space) => space.id === prev) ? prev : (availableSpaces[0]?.id ?? ''),
+    );
+  }, [availableSpaces]);
+
+  const copyValue = (value: string, field: string) => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
+    void navigator.clipboard
+      .writeText(value)
+      .then(() => {
+        setCopied(field);
+        if (copyTimer.current) window.clearTimeout(copyTimer.current);
+        copyTimer.current = window.setTimeout(() => setCopied(null), 1800);
+      })
+      .catch(() => undefined);
+  };
+
+  const openCreate = () => {
+    setAppName('');
+    setBotName('');
+    setCreateError(null);
+    setCreateOpen(true);
+  };
+
+  const handleCreate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const name = appName.trim();
+    if (!name) {
+      setCreateError('Escribe un nombre para la aplicación');
+      return;
+    }
+    setCreating(true);
+    setCreateError(null);
+    const result = await createBotApp({ name, botName: botName.trim() || undefined });
+    setCreating(false);
+    if (!result.ok) {
+      setCreateError(result.error);
+      return;
+    }
+
+    const created = result.data;
+    setFreshToken(created);
+    setCreateOpen(false);
+    setTab('bot');
+
+    const reloaded = await listBotApps();
+    if (reloaded.ok) {
+      setApps(reloaded.data);
+    } else {
+      // Si la lista no se pudo refrescar, la app recién creada se muestra igual
+      // para que el token no se pierda en pantalla.
+      const botLabel = botName.trim() || name;
+      const optimistic: BotApp = {
+        id: created.appId,
+        name,
+        description: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        bot: {
+          id: created.botId,
+          appId: created.appId,
+          userId: created.userId,
+          name: botLabel,
+          permissions: ['read_messages', 'send_messages'],
+          enabled: true,
+          lastUsedAt: null,
+        },
+        installations: [],
+      };
+      setApps((prev) => [optimistic, ...prev.filter((app) => app.id !== optimistic.id)]);
+      setLoadError(reloaded.error);
+    }
+    setSelectedAppId(created.appId);
+  };
+
+  const handleInstall = async () => {
+    const bot = selected?.bot;
+    if (!bot || !spaceChoice) return;
+    setInstalling(true);
+    setInviteError(null);
+    setInviteOk(null);
+    const spaceName = spaces.find((space) => space.id === spaceChoice)?.name ?? 'el servidor';
+    const result = await installBotOnSpace(bot.id, spaceChoice);
+    setInstalling(false);
+    if (!result.ok) {
+      setInviteError(result.error);
+      return;
+    }
+    setInviteOk(`Bot añadido a ${spaceName}.`);
+    const reloaded = await listBotApps();
+    if (reloaded.ok) {
+      setApps(reloaded.data);
+    } else {
+      setInviteError(`El bot se añadió, pero no se pudo refrescar la lista: ${reloaded.error}`);
+    }
+  };
+
+  const selectedFreshToken =
+    freshToken && selected && freshToken.appId === selected.id ? freshToken : null;
+
+  return (
+    <div className="flex-1 min-w-0 flex flex-col bg-(--app-bg-1)">
+      <header className="min-h-12 px-3 md:px-4 py-2 flex items-center justify-between gap-2 border-b border-white/10 flex-shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <Code2 className="w-5 h-5 text-[#F5B324] flex-shrink-0" aria-hidden />
+          <h1 className="font-display font-bold text-(--app-text) text-sm md:text-base truncate">
+            RYVAK Developer
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          className="h-9 px-2.5 rounded-lg bg-(--app-bg-3) text-(--app-text)/75 hover:text-(--app-text) text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+        >
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden />
+          <span className="hidden sm:inline">Actualizar</span>
+          <span className="sr-only sm:hidden">Actualizar aplicaciones</span>
+        </button>
+      </header>
+
+      <div className="flex-1 overflow-y-auto scrollbar-thin">
+        <div className="max-w-5xl mx-auto px-3 md:px-6 py-4 md:py-6">
+          {loadError && (
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2 rounded-xl border border-[#F5B324]/30 bg-[#F5B324]/10 px-3 py-2.5 text-xs text-[#F5B324] leading-relaxed"
+            >
+              <TriangleAlert className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden />
+              <span className="flex-1">{loadError}</span>
+              <button
+                type="button"
+                onClick={() => void load()}
+                className="font-bold underline underline-offset-2 flex-shrink-0"
+              >
+                Reintentar
+              </button>
+            </div>
+          )}
+
+          <div className="grid gap-4 md:grid-cols-[250px_minmax(0,1fr)] items-start">
+            {/* Lista de aplicaciones */}
+            <aside className="min-w-0 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[11px] font-bold uppercase tracking-wider text-(--app-text)/50">
+                  Mis aplicaciones
+                </h2>
+                <button
+                  type="button"
+                  onClick={openCreate}
+                  className="h-8 px-2.5 rounded-lg bg-[#F5B324] text-[#0A0A0B] text-xs font-bold hover:bg-[#e0a51a] flex items-center gap-1 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden />
+                  Nueva app
+                </button>
+              </div>
+
+              {loading && apps.length === 0 ? (
+                <div className="flex items-center gap-2 rounded-xl bg-(--app-bg-2) border border-white/10 px-3 py-3 text-xs text-(--app-text)/60">
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+                  Cargando aplicaciones…
+                </div>
+              ) : apps.length === 0 ? (
+                <p className="rounded-xl bg-(--app-bg-2) border border-white/10 px-3 py-3 text-xs text-(--app-text)/55 leading-relaxed">
+                  Todavía no tienes aplicaciones. Crea una para obtener tu primer bot.
+                </p>
+              ) : (
+                <div className="flex md:flex-col gap-1.5 overflow-x-auto md:overflow-visible pb-1 md:pb-0 scrollbar-none">
+                  {apps.map((app) => {
+                    const active = app.id === selectedAppId;
+                    return (
+                      <button
+                        key={app.id}
+                        type="button"
+                        onClick={() => setSelectedAppId(app.id)}
+                        aria-current={active ? 'true' : undefined}
+                        className={`text-left rounded-xl border px-3 py-2.5 flex items-center gap-2.5 transition-colors min-w-[190px] md:min-w-0 md:w-full ${
+                          active
+                            ? 'bg-[#F5B324]/10 border-[#F5B324]/40'
+                            : 'bg-(--app-bg-2) border-white/10 hover:border-white/20'
+                        }`}
+                      >
+                        <span
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                            active
+                              ? 'bg-[#F5B324] text-[#0A0A0B]'
+                              : 'bg-[#F5B324]/15 text-[#F5B324]'
+                          }`}
+                        >
+                          <Bot className="w-4 h-4" aria-hidden />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-(--app-text) truncate">
+                            {app.name}
+                          </span>
+                          <span className="block text-[11px] text-(--app-text)/50 truncate">
+                            {app.bot ? app.bot.name : 'Sin bot'} ·{' '}
+                            {serverCountLabel(app.installations.length)}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </aside>
+
+            {/* Detalle de la aplicación */}
+            <section className="min-w-0 space-y-4">
+              {!selected ? (
+                <div className="rounded-2xl bg-(--app-bg-2) border border-white/10 p-6 text-center">
+                  <span className="w-14 h-14 mx-auto rounded-2xl bg-[#F5B324]/15 border border-[#F5B324]/30 flex items-center justify-center text-[#F5B324] mb-3">
+                    <Bot className="w-7 h-7" aria-hidden />
+                  </span>
+                  <h2 className="text-lg font-bold text-(--app-text)">Crea tu primera aplicación</h2>
+                  <p className="mt-1.5 text-sm text-(--app-text)/60 max-w-md mx-auto leading-relaxed">
+                    Cada aplicación trae un bot con su token. Podrás invitarlo a tus servidores y
+                    hablar con la API.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={openCreate}
+                    className="mt-4 h-10 px-4 rounded-xl bg-[#F5B324] text-[#0A0A0B] text-sm font-bold hover:bg-[#e0a51a] inline-flex items-center gap-2"
+                  >
+                    <Plus className="w-4 h-4" aria-hidden />
+                    Nueva aplicación
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-2xl bg-(--app-bg-2) border border-white/10 overflow-hidden">
+                    <div className="p-4 flex items-start gap-3 min-w-0">
+                      <span className="w-11 h-11 rounded-xl bg-[#F5B324]/15 text-[#F5B324] flex items-center justify-center flex-shrink-0">
+                        <Bot className="w-5 h-5" aria-hidden />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h2 className="text-base md:text-lg font-bold text-(--app-text) break-words leading-tight">
+                          {selected.name}
+                        </h2>
+                        <div className="mt-1 flex items-center gap-1.5 min-w-0">
+                          <code className="text-[11px] font-mono text-(--app-text)/50 truncate">
+                            {selected.bot?.name ?? 'Sin bot'}
+                          </code>
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      role="tablist"
+                      aria-label="Secciones de la aplicación"
+                      className="flex gap-1 px-3 border-t border-white/10"
+                    >
+                      {(['general', 'bot'] as const).map((item) => {
+                        const active = tab === item;
+                        return (
+                          <button
+                            key={item}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            aria-controls={`developer-panel-${item}`}
+                            onClick={() => setTab(item)}
+                            className={`px-3 py-2.5 text-sm font-semibold border-b-2 transition-colors ${
+                              active
+                                ? 'border-[#F5B324] text-(--app-text)'
+                                : 'border-transparent text-(--app-text)/55 hover:text-(--app-text)'
+                            }`}
+                          >
+                            {item === 'general' ? 'General' : 'Bot'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {tab === 'general' && (
+                    <div
+                      id="developer-panel-general"
+                      role="tabpanel"
+                      aria-label="General"
+                      className="rounded-2xl bg-(--app-bg-2) border border-white/10 p-4 space-y-4"
+                    >
+                      <div>
+                        <h3 className="text-sm font-bold text-(--app-text) mb-3">
+                          Información general
+                        </h3>
+                        <dl className="grid sm:grid-cols-2 gap-3">
+                          <div className="rounded-xl bg-(--app-bg-1) border border-white/10 p-3 min-w-0">
+                            <dt className="text-[11px] uppercase tracking-wider text-(--app-text)/45 font-semibold">
+                              Nombre
+                            </dt>
+                            <dd className="mt-1 text-sm font-medium text-(--app-text) break-words">
+                              {selected.name}
+                            </dd>
+                          </div>
+                          <div className="rounded-xl bg-(--app-bg-1) border border-white/10 p-3 min-w-0">
+                            <dt className="text-[11px] uppercase tracking-wider text-(--app-text)/45 font-semibold">
+                              Bot
+                            </dt>
+                            <dd className="mt-1 text-sm font-medium text-(--app-text) break-words">
+                              {selected.bot?.name ?? 'Sin bot'}
+                              {selected.bot && (
+                                <span
+                                  className={`ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                    selected.bot.enabled
+                                      ? 'bg-[#A3F51E]/15 text-[#A3F51E]'
+                                      : 'bg-[#F04452]/15 text-[#F04452]'
+                                  }`}
+                                >
+                                  {selected.bot.enabled ? 'Activo' : 'Desactivado'}
+                                </span>
+                              )}
+                            </dd>
+                          </div>
+                          <div className="rounded-xl bg-(--app-bg-1) border border-white/10 p-3 min-w-0">
+                            <dt className="text-[11px] uppercase tracking-wider text-(--app-text)/45 font-semibold">
+                              ID de la aplicación
+                            </dt>
+                            <dd className="mt-1 flex items-center gap-2 min-w-0">
+                              <code className="flex-1 min-w-0 text-xs font-mono text-(--app-text)/75 break-all">
+                                {selected.id}
+                              </code>
+                              <CopyButton
+                                value={selected.id}
+                                field="app-id"
+                                label="Copiar ID de la aplicación"
+                                copied={copied}
+                                onCopy={copyValue}
+                              />
+                            </dd>
+                          </div>
+                          <div className="rounded-xl bg-(--app-bg-1) border border-white/10 p-3 min-w-0">
+                            <dt className="text-[11px] uppercase tracking-wider text-(--app-text)/45 font-semibold">
+                              ID del bot
+                            </dt>
+                            <dd className="mt-1 flex items-center gap-2 min-w-0">
+                              <code className="flex-1 min-w-0 text-xs font-mono text-(--app-text)/75 break-all">
+                                {selected.bot?.id ?? '—'}
+                              </code>
+                              {selected.bot && (
+                                <CopyButton
+                                  value={selected.bot.id}
+                                  field="bot-id"
+                                  label="Copiar ID del bot"
+                                  copied={copied}
+                                  onCopy={copyValue}
+                                />
+                              )}
+                            </dd>
+                          </div>
+                          <div className="rounded-xl bg-(--app-bg-1) border border-white/10 p-3 min-w-0">
+                            <dt className="text-[11px] uppercase tracking-wider text-(--app-text)/45 font-semibold">
+                              Creada
+                            </dt>
+                            <dd className="mt-1 text-sm font-medium text-(--app-text)">
+                              {formatDate(selected.createdAt)}
+                            </dd>
+                          </div>
+                          <div className="rounded-xl bg-(--app-bg-1) border border-white/10 p-3 min-w-0">
+                            <dt className="text-[11px] uppercase tracking-wider text-(--app-text)/45 font-semibold">
+                              Servidores
+                            </dt>
+                            <dd className="mt-1 text-sm font-medium text-(--app-text)">
+                              {serverCountLabel(selected.installations.length)}
+                            </dd>
+                          </div>
+                        </dl>
+                      </div>
+
+                      <div>
+                        <h3 className="text-sm font-bold text-(--app-text) mb-1.5">Descripción</h3>
+                        <p className="text-sm text-(--app-text)/60 leading-relaxed">
+                          {selected.description || 'Sin descripción.'}
+                        </p>
+                      </div>
+
+                      <div>
+                        <h3 className="text-sm font-bold text-(--app-text) mb-2">
+                          Permisos del bot
+                        </h3>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(selected.bot?.permissions ?? []).map((permission) => (
+                            <span
+                              key={permission}
+                              className="px-2 py-1 rounded-lg bg-(--app-bg-1) border border-white/10 text-xs text-(--app-text)/75"
+                            >
+                              {permissionLabel(permission)}
+                            </span>
+                          ))}
+                          {(selected.bot?.permissions ?? []).length === 0 && (
+                            <span className="text-xs text-(--app-text)/50">Sin permisos.</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {tab === 'bot' && (
+                    <div
+                      id="developer-panel-bot"
+                      role="tabpanel"
+                      aria-label="Bot"
+                      className="space-y-4"
+                    >
+                      {/* Identidad del bot */}
+                      <div className="rounded-2xl bg-(--app-bg-2) border border-white/10 p-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-11 h-11 rounded-full bg-[#F5B324]/15 text-[#F5B324] flex items-center justify-center flex-shrink-0">
+                            <Bot className="w-5 h-5" aria-hidden />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <h3 className="text-sm font-bold text-(--app-text) break-words">
+                              {selected.bot?.name ?? 'Sin bot'}
+                            </h3>
+                            <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#7C3AED]/20 text-[#B794FF]">
+                                <ShieldCheck className="w-3 h-3" aria-hidden />
+                                BOT
+                              </span>
+                              <span className="text-[11px] text-(--app-text)/50">
+                                {selected.bot?.lastUsedAt
+                                  ? `Último uso: ${formatDate(selected.bot.lastUsedAt)}`
+                                  : 'Todavía no ha usado la API'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {(selected.bot?.permissions ?? []).map((permission) => (
+                            <span
+                              key={permission}
+                              className="px-2 py-1 rounded-lg bg-(--app-bg-1) border border-white/10 text-[11px] text-(--app-text)/70"
+                            >
+                              {permissionLabel(permission)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Token */}
+                      <div className="rounded-2xl bg-(--app-bg-2) border border-white/10 p-4">
+                        <div className="flex items-center gap-2">
+                          <KeyRound className="w-4 h-4 text-[#F5B324]" aria-hidden />
+                          <h3 className="text-sm font-bold text-(--app-text)">Token del bot</h3>
+                        </div>
+                        {selectedFreshToken ? (
+                          <>
+                            <p className="mt-2 text-xs text-(--app-text)/65 leading-relaxed">
+                              Copia este token ahora y guárdalo en un lugar seguro. Por seguridad,{' '}
+                              <strong className="text-(--app-text)">no se vuelve a mostrar</strong>.
+                            </p>
+                            <div className="mt-2 flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl bg-(--app-bg-1) border border-[#F5B324]/40 p-2.5">
+                              <code
+                                data-testid="bot-token"
+                                className="flex-1 min-w-0 font-mono text-xs text-(--app-text) break-all select-all"
+                              >
+                                {selectedFreshToken.token}
+                              </code>
+                              <CopyButton
+                                value={selectedFreshToken.token}
+                                field="token"
+                                label="Copiar token"
+                                copied={copied}
+                                onCopy={copyValue}
+                              />
+                            </div>
+                          </>
+                        ) : (
+                          <p className="mt-2 text-xs text-(--app-text)/60 leading-relaxed">
+                            El token solo se muestra una vez, al crear el bot. Si lo perdiste,
+                            tendrás que regenerarlo.
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Invitar a un servidor */}
+                      <div className="rounded-2xl bg-(--app-bg-2) border border-white/10 p-4">
+                        <div className="flex items-center gap-2">
+                          <Server className="w-4 h-4 text-[#A3F51E]" aria-hidden />
+                          <h3 className="text-sm font-bold text-(--app-text)">
+                            Invitar el bot a un servidor
+                          </h3>
+                        </div>
+                        <p className="mt-2 text-xs text-(--app-text)/60 leading-relaxed">
+                          El bot se añade como miembro y podrá leer y enviar mensajes en los canales
+                          de texto. Solo puedes añadirlo donde eres dueño o administrador.
+                        </p>
+
+                        {selected.bot && selected.bot.enabled ? (
+                          availableSpaces.length > 0 ? (
+                            <div className="mt-3 flex flex-col sm:flex-row gap-2">
+                              <label htmlFor="bot-invite-space" className="sr-only">
+                                Servidor
+                              </label>
+                              <select
+                                id="bot-invite-space"
+                                value={spaceChoice}
+                                onChange={(event) => {
+                                  setSpaceChoice(event.target.value);
+                                  setInviteError(null);
+                                  setInviteOk(null);
+                                }}
+                                disabled={installing}
+                                className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-(--app-bg-1) border border-white/10 text-sm text-(--app-text) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B324]"
+                              >
+                                {availableSpaces.map((space) => (
+                                  <option key={space.id} value={space.id}>
+                                    {space.icon} {space.name}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => void handleInstall()}
+                                disabled={installing || !spaceChoice}
+                                className="h-10 px-4 rounded-xl bg-[#A3F51E] text-[#0A0A0B] text-sm font-bold hover:bg-[#8FD916] disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors"
+                              >
+                                {installing ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+                                ) : (
+                                  <Plus className="w-4 h-4" aria-hidden />
+                                )}
+                                Añadir a servidor
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="mt-3 rounded-xl bg-(--app-bg-1) border border-white/10 px-3 py-2.5 text-xs text-(--app-text)/55 leading-relaxed">
+                              {spaces.length === 0
+                                ? 'No tienes servidores donde seas dueño o administrador.'
+                                : 'El bot ya está en todos los servidores donde puedes añadirlo.'}
+                            </p>
+                          )
+                        ) : (
+                          <p className="mt-3 rounded-xl bg-(--app-bg-1) border border-white/10 px-3 py-2.5 text-xs text-(--app-text)/55">
+                            Este bot está desactivado y no se puede invitar.
+                          </p>
+                        )}
+
+                        {inviteError && (
+                          <p
+                            role="alert"
+                            className="mt-2 rounded-xl border border-[#F04452]/30 bg-[#F04452]/10 px-3 py-2.5 text-xs text-[#F04452] leading-relaxed"
+                          >
+                            {inviteError}
+                          </p>
+                        )}
+                        {inviteOk && (
+                          <p
+                            role="status"
+                            className="mt-2 rounded-xl border border-[#A3F51E]/30 bg-[#A3F51E]/10 px-3 py-2.5 text-xs text-[#A3F51E] leading-relaxed"
+                          >
+                            {inviteOk}
+                          </p>
+                        )}
+
+                        <div className="mt-4">
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-(--app-text)/45">
+                            Servidores donde está instalado
+                          </h4>
+                          {selected.installations.length === 0 ? (
+                            <p className="mt-2 text-xs text-(--app-text)/50">
+                              Todavía no está en ningún servidor.
+                            </p>
+                          ) : (
+                            <ul className="mt-2 space-y-1.5">
+                              {selected.installations.map((inst) => (
+                                <li
+                                  key={inst.spaceId}
+                                  className="flex items-center gap-2.5 rounded-xl bg-(--app-bg-1) border border-white/10 px-3 py-2.5 min-w-0"
+                                >
+                                  <span className="w-8 h-8 rounded-lg bg-[#7C3AED]/20 text-[#B794FF] flex items-center justify-center text-xs font-bold flex-shrink-0">
+                                    {inst.spaceIcon}
+                                  </span>
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block text-sm font-medium text-(--app-text) truncate">
+                                      {inst.spaceName}
+                                    </span>
+                                    <span className="block text-[11px] text-(--app-text)/50">
+                                      Desde el {formatDate(inst.createdAt)} ·{' '}
+                                      {inst.permissions.map(permissionLabel).join(', ')}
+                                    </span>
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-md bg-[#A3F51E]/15 text-[#A3F51E] text-[10px] font-bold flex-shrink-0">
+                                    Instalado
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <Modal
+        open={createOpen}
+        onClose={() => {
+          if (!creating) setCreateOpen(false);
+        }}
+        title="Nueva aplicación"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              disabled={creating}
+              className="h-10 px-4 rounded-xl bg-(--app-bg-3) text-(--app-text)/80 hover:text-(--app-text) text-sm font-semibold disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="developer-create-form"
+              disabled={creating}
+              className="h-10 px-4 rounded-xl bg-[#F5B324] text-[#0A0A0B] text-sm font-bold hover:bg-[#e0a51a] disabled:opacity-50 inline-flex items-center gap-2"
+            >
+              {creating && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}
+              Crear bot
+            </button>
+          </>
+        }
+      >
+        <form id="developer-create-form" onSubmit={(event) => void handleCreate(event)} className="space-y-4">
+          <div>
+            <label
+              htmlFor="developer-app-name"
+              className="block text-xs font-semibold text-(--app-text)/75 mb-1.5"
+            >
+              Nombre de la aplicación
+            </label>
+            <input
+              id="developer-app-name"
+              type="text"
+              value={appName}
+              onChange={(event) => setAppName(event.target.value)}
+              maxLength={80}
+              required
+              placeholder="Mi bot de RYVAK"
+              autoComplete="off"
+              className="w-full h-10 px-3 rounded-xl bg-(--app-bg-2) border border-white/10 text-sm text-(--app-text) placeholder:text-(--app-text)/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B324]"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="developer-bot-name"
+              className="block text-xs font-semibold text-(--app-text)/75 mb-1.5"
+            >
+              Nombre del bot <span className="text-(--app-text)/40 font-normal">(opcional)</span>
+            </label>
+            <input
+              id="developer-bot-name"
+              type="text"
+              value={botName}
+              onChange={(event) => setBotName(event.target.value)}
+              maxLength={80}
+              placeholder="Igual al de la aplicación"
+              autoComplete="off"
+              className="w-full h-10 px-3 rounded-xl bg-(--app-bg-2) border border-white/10 text-sm text-(--app-text) placeholder:text-(--app-text)/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B324]"
+            />
+          </div>
+          <div className="flex items-start gap-2 rounded-xl bg-[#F5B324]/10 border border-[#F5B324]/25 px-3 py-2.5 text-xs text-[#F5B324] leading-relaxed">
+            <KeyRound className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden />
+            <span>
+              El token del bot se muestra una sola vez al crearlo. Tenlo listo para guardarlo.
+            </span>
+          </div>
+          {createError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-[#F04452]/30 bg-[#F04452]/10 px-3 py-2.5 text-xs text-[#F04452] leading-relaxed"
+            >
+              {createError}
+            </p>
+          )}
+        </form>
+      </Modal>
+    </div>
+  );
+}

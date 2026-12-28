@@ -1,0 +1,286 @@
+/**
+ * RYVAK Developer — datos del panel (Fase 1).
+ *
+ * Todo pasa por las RPC de `supabase/bots.sql`:
+ *  - `nx_bot_create_app`: crea app + bot y devuelve el token UNA vez.
+ *  - `nx_bot_install`: añade el bot a un servidor (dueño o admin).
+ *  - Las tablas `nx_bot_apps`, `nx_bots` y `nx_bot_installations` se leen
+ *    con RLS: cada persona solo ve lo suyo.
+ */
+import { getClient } from './supabaseClient';
+import { getAccount } from './sync';
+
+export interface BotInfo {
+  id: string;
+  appId: string;
+  userId: string;
+  name: string;
+  permissions: string[];
+  enabled: boolean;
+  lastUsedAt: string | null;
+}
+
+export interface BotInstallation {
+  spaceId: string;
+  spaceName: string;
+  spaceIcon: string;
+  permissions: string[];
+  createdAt: string;
+}
+
+export interface BotApp {
+  id: string;
+  name: string;
+  description: string | null;
+  createdAt: string;
+  updatedAt: string;
+  bot: BotInfo | null;
+  installations: BotInstallation[];
+}
+
+export interface CreatedBot {
+  appId: string;
+  botId: string;
+  userId: string;
+  token: string;
+}
+
+export interface AdminSpace {
+  id: string;
+  name: string;
+  icon: string;
+  ownerId: string | null;
+}
+
+export type DeveloperResult<T> = { ok: true; data: T } | { ok: false; error: string };
+
+const ok = <T>(data: T): DeveloperResult<T> => ({ ok: true, data });
+const fail = (error: string): DeveloperResult<never> => ({ ok: false, error });
+
+function messageOf(error: unknown): string {
+  if (error && typeof error === 'object' && 'message' in error) {
+    return String((error as { message: unknown }).message);
+  }
+  return 'No se pudo conectar con el servidor';
+}
+
+function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+export const PERMISSION_LABELS: Record<string, string> = {
+  read_messages: 'Leer mensajes',
+  send_messages: 'Enviar mensajes',
+  manage_messages: 'Gestionar mensajes',
+  add_reactions: 'Añadir reacciones',
+  read_members: 'Ver miembros',
+};
+
+export function permissionLabel(permission: string): string {
+  return PERMISSION_LABELS[permission] ?? permission;
+}
+
+/** Lista las apps del usuario con su bot y los servidores donde está instalado. */
+export async function listBotApps(): Promise<DeveloperResult<BotApp[]>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  const account = getAccount();
+  if (!account) return fail('Inicia sesión para ver tus aplicaciones');
+
+  const { data: appRows, error: appsError } = await client
+    .from('nx_bot_apps')
+    .select('id, name, description, created_at, updated_at')
+    .eq('owner_id', account.id)
+    .order('created_at', { ascending: false });
+  if (appsError) return fail(messageOf(appsError));
+
+  const appData = asArray<{
+    id: string;
+    name: string;
+    description: string | null;
+    created_at: string;
+    updated_at: string;
+  }>(appRows);
+  if (appData.length === 0) return ok([]);
+
+  const appIds = appData.map((app) => app.id);
+  const { data: botRows, error: botsError } = await client
+    .from('nx_bots')
+    .select('id, app_id, user_id, name, permissions, enabled, last_used_at')
+    .in('app_id', appIds);
+  if (botsError) return fail(messageOf(botsError));
+
+  const botData = asArray<{
+    id: string;
+    app_id: string;
+    user_id: string;
+    name: string;
+    permissions: string[] | null;
+    enabled: boolean;
+    last_used_at: string | null;
+  }>(botRows);
+  const botIds = botData.map((bot) => bot.id);
+
+  const { data: instRows, error: instError } = botIds.length
+    ? await client
+        .from('nx_bot_installations')
+        .select('bot_id, space_id, permissions, created_at')
+        .in('bot_id', botIds)
+    : { data: [], error: null };
+  if (instError) return fail(messageOf(instError));
+
+  const instData = asArray<{
+    bot_id: string;
+    space_id: string;
+    permissions: string[] | null;
+    created_at: string;
+  }>(instRows);
+
+  const spaceIds = Array.from(new Set(instData.map((inst) => inst.space_id)));
+  const spaceNames = new Map<string, { name: string; icon: string }>();
+  if (spaceIds.length > 0) {
+    const { data: spaceRows } = await client
+      .from('nx_spaces')
+      .select('id, name, icon')
+      .in('id', spaceIds);
+    for (const space of asArray<{ id: string; name: string; icon: string | null }>(spaceRows)) {
+      spaceNames.set(space.id, { name: space.name, icon: space.icon || 'S' });
+    }
+  }
+
+  return ok(
+    appData.map((app) => {
+      const botRow = botData.find((bot) => bot.app_id === app.id);
+      const bot: BotInfo | null = botRow
+        ? {
+            id: botRow.id,
+            appId: botRow.app_id,
+            userId: botRow.user_id,
+            name: botRow.name,
+            permissions: botRow.permissions ?? [],
+            enabled: botRow.enabled,
+            lastUsedAt: botRow.last_used_at,
+          }
+        : null;
+      const installations: BotInstallation[] = botRow
+        ? instData
+            .filter((inst) => inst.bot_id === botRow.id)
+            .map((inst) => {
+              const known = spaceNames.get(inst.space_id);
+              return {
+                spaceId: inst.space_id,
+                spaceName: known?.name ?? 'Servidor',
+                spaceIcon: known?.icon ?? 'S',
+                permissions: inst.permissions ?? [],
+                createdAt: inst.created_at,
+              };
+            })
+        : [];
+      return {
+        id: app.id,
+        name: app.name,
+        description: app.description,
+        createdAt: app.created_at,
+        updatedAt: app.updated_at,
+        bot,
+        installations,
+      };
+    }),
+  );
+}
+
+/** Crea una app con su bot. El token solo vuelve en esta respuesta. */
+export async function createBotApp(input: {
+  name: string;
+  botName?: string;
+}): Promise<DeveloperResult<CreatedBot>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  const name = input.name.trim();
+  if (!name) return fail('Escribe un nombre para la aplicación');
+
+  const { data, error } = await client.rpc('nx_bot_create_app', {
+    p_name: name,
+    p_bot_name: input.botName?.trim() || null,
+  });
+  if (error) return fail(messageOf(error));
+
+  const row = (data ?? null) as {
+    app_id?: string;
+    bot_id?: string;
+    user_id?: string;
+    token?: string;
+  } | null;
+  if (!row?.app_id || !row.bot_id || !row.user_id || !row.token) {
+    return fail('El servidor no devolvió los datos del bot');
+  }
+  return ok({ appId: row.app_id, botId: row.bot_id, userId: row.user_id, token: row.token });
+}
+
+/** Instala un bot en un servidor. El servidor comprueba que eres dueño o admin. */
+export async function installBotOnSpace(
+  botId: string,
+  spaceId: string,
+): Promise<DeveloperResult<{ spaceId: string; botId: string; permissions: string[] }>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  if (!botId || !spaceId) return fail('Elige un bot y un servidor');
+
+  const { data, error } = await client.rpc('nx_bot_install', {
+    p_bot_id: botId,
+    p_space_id: spaceId,
+  });
+  if (error) return fail(messageOf(error));
+
+  const row = (data ?? null) as {
+    space_id?: string;
+    bot_id?: string;
+    permissions?: string[] | null;
+  } | null;
+  if (!row?.space_id || !row.bot_id) return fail('El servidor no confirmó la instalación');
+  return ok({
+    spaceId: row.space_id,
+    botId: row.bot_id,
+    permissions: row.permissions ?? [],
+  });
+}
+
+/** Servidores donde el usuario puede añadir bots (dueño o administrador). */
+export async function listAdminSpaces(): Promise<DeveloperResult<AdminSpace[]>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  const account = getAccount();
+  if (!account) return fail('Inicia sesión para ver tus servidores');
+
+  const [{ data: spaces, error: spacesError }, { data: memberships, error: membersError }] =
+    await Promise.all([
+      client.from('nx_spaces').select('id, name, icon, owner_id'),
+      client.from('nx_members').select('space_id, role').eq('user_id', account.id),
+    ]);
+  if (spacesError) return fail(messageOf(spacesError));
+  // Sin la lista de membresías propias no se puede saber dónde eres admin.
+  if (membersError) return fail(messageOf(membersError));
+
+  const adminIds = new Set(
+    asArray<{ space_id: string; role: string }>(memberships)
+      .filter((row) => row.role === 'owner' || row.role === 'admin')
+      .map((row) => row.space_id),
+  );
+
+  const allowed = asArray<{
+    id: string;
+    name: string;
+    icon: string | null;
+    owner_id: string | null;
+  }>(spaces)
+    .filter((space) => space.owner_id === account.id || adminIds.has(space.id))
+    .map((space) => ({
+      id: space.id,
+      name: space.name,
+      icon: space.icon || 'S',
+      ownerId: space.owner_id,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return ok(allowed);
+}

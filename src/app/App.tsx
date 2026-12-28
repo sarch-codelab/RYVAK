@@ -72,6 +72,9 @@ const SafetyView = lazy(() =>
 const PerformanceView = lazy(() =>
   import('./components/perf/PerformanceView').then((module) => ({ default: module.PerformanceView })),
 );
+const DeveloperView = lazy(() =>
+  import('./components/developer/DeveloperView').then((module) => ({ default: module.DeveloperView })),
+);
 
 function DeferredView({ children }: { children: React.ReactNode }) {
   return (
@@ -696,6 +699,14 @@ export default function App() {
       return <DeferredView><PerformanceView /></DeferredView>;
     }
 
+    if (section === 'developer') {
+      return (
+        <DeferredView>
+          <DeveloperView />
+        </DeferredView>
+      );
+    }
+
     if (route.name === 'notFound') {
       return (
         <div className="flex-1 flex flex-col items-center justify-center text-center px-6">
@@ -971,6 +982,7 @@ export default function App() {
                     profile: 'Perfil',
                     safety: 'Seguridad',
                     perf: 'Rendimiento',
+                    developer: 'Developer',
                   }[section ?? 'lfg'] ?? 'Inicio'))}
           </span>
           <div className="flex items-center gap-0.5 flex-shrink-0">

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Activity,
+  Bot,
   Copy,
   Gamepad2,
   Home,
@@ -17,7 +18,7 @@ import { actions, getRemoteUserId, hasBackendSession } from '../store/store';
 import { LogoMark } from './brand/Logo';
 import { openAppMenu, copyItem } from './ui/AppMenu';
 
-export type RailSection = 'lfg' | 'tournaments' | 'profile' | 'safety' | 'perf';
+export type RailSection = 'lfg' | 'tournaments' | 'profile' | 'safety' | 'perf' | 'developer';
 
 interface ServerSidebarProps {
   servers: Server[];
@@ -99,6 +100,7 @@ export function ServerSidebar({
     { id: 'profile', label: 'Perfil de jugador', icon: Gamepad2, color: '#FF4655' },
     { id: 'safety', label: 'Seguridad', icon: Shield, color: '#A3F51E' },
     { id: 'perf', label: 'Rendimiento', icon: Activity, color: '#A3F51E' },
+    { id: 'developer', label: 'RYVAK Developer', icon: Bot, color: '#F5B324' },
   ];
 
   return (

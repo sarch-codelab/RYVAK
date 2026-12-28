@@ -13,13 +13,14 @@ import { useEffect, useState } from 'react';
  *   #/perfil                  -> Perfil de jugador
  *   #/seguridad               -> Centro de seguridad
  *   #/rendimiento             -> Panel de rendimiento
+ *   #/developer               -> Panel de RYVAK Developer
  *   #/auth                    -> Entrar o crear cuenta
  *
  * Se usa hash y no History API porque así funciona también con
  * `file://` (el preview.html autónomo) sin necesidad de servidor.
  */
 
-export type SectionName = 'lfg' | 'tournaments' | 'profile' | 'safety' | 'perf';
+export type SectionName = 'lfg' | 'tournaments' | 'profile' | 'safety' | 'perf' | 'developer';
 
 export type Route =
   | { name: 'auth' }
@@ -36,6 +37,7 @@ const SECTION_HASHES: Record<SectionName, string> = {
   profile: '#/perfil',
   safety: '#/seguridad',
   perf: '#/rendimiento',
+  developer: '#/developer',
 };
 
 export function parseHash(hash: string): Route {
@@ -81,6 +83,9 @@ export function parseHash(hash: string): Route {
     safety: 'safety',
     rendimiento: 'perf',
     performance: 'perf',
+    developer: 'developer',
+    developers: 'developer',
+    desarrollador: 'developer',
   };
   const alias = aliases[parts[0]];
   if (alias) return { name: 'section', section: alias };
@@ -116,6 +121,12 @@ export function useRoute(): Route {
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
 
   useEffect(() => {
+    // Enlace directo `/app/developer`: el host sirve la app y aquí se pasa a
+    // la ruta con hash, que es la que usa todo el enrutado interno.
+    if (!window.location.hash && /\/app\/developer\/?$/i.test(window.location.pathname)) {
+      window.history.replaceState(null, '', `${window.location.pathname}#/developer`);
+      setRoute({ name: 'section', section: 'developer' });
+    }
     const onChange = () => setRoute(parseHash(window.location.hash));
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
