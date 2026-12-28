@@ -13,8 +13,10 @@ import { WORDMARK_LETTERS, WORDMARK_TRIANGLE } from './wordmarkPaths';
  */
 describe('wordmark de la app', () => {
   const svg = readFileSync(join(process.cwd(), 'src/assets/brand/wordmark.svg'), 'utf8');
-  const letters = svg.match(/<path fill="currentColor"[^>]*\sd="([^"]+)"/)?.[1];
-  const triangle = svg.match(/<path fill="#A3F51E"[^>]*\sd="([^"]+)"/)?.[1];
+  const lettersPath = svg.match(/<path fill="currentColor"[^>]*>/)?.[0];
+  const trianglePath = svg.match(/<path fill="#A3F51E"[^>]*>/)?.[0];
+  const letters = lettersPath?.match(/\sd="([^"]+)"/)?.[1];
+  const triangle = trianglePath?.match(/\sd="([^"]+)"/)?.[1];
 
   it('las letras son exactamente las del SVG', () => {
     expect(WORDMARK_LETTERS).toBe(letters);
@@ -22,6 +24,12 @@ describe('wordmark de la app', () => {
 
   it('el triángulo es exactamente el del SVG', () => {
     expect(WORDMARK_TRIANGLE).toBe(triangle);
+  });
+
+  it('mantiene el contrato vectorial de relleno y posición', () => {
+    expect(lettersPath).toContain('fill-rule="evenodd"');
+    expect(trianglePath).toContain('fill-rule="evenodd"');
+    expect(trianglePath).toMatch(/transform="translate\([^)]*\)"/);
   });
 
   it('no es el trazado invertido (el que pinta el marco)', () => {

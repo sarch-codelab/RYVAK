@@ -10,10 +10,9 @@ import { TRIANGLE_ORIGIN, WORDMARK_LETTERS, WORDMARK_TRIANGLE } from './wordmark
  * pantallas de arranque, nunca en la barra de servidores.
  *
  * Las letras del logo son un trazado propio, no una tipografía: escribirlas
- * con Space Grotesk se parecía, pero no era el logo. Están vectorizadas en
- * `scripts/trace-logo.mjs` a partir del PNG del diseño y viven aquí como
- * path inline para que hereden el color del texto y no dependan de un
- * archivo extra.
+ * con Space Grotesk se parecía, pero no era el logo. El SVG canónico vive en
+ * `src/assets/brand/wordmark.svg` y sus paths se generan aquí para que hereden
+ * el color del texto y no dependan de un archivo extra.
  */
 
 interface LogoProps {

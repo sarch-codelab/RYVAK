@@ -21,9 +21,8 @@
     "sfu": "node server/sfu.mjs",
     "test:sfu": "node scripts/test-sfu.mjs",
     "test:bundle": "node scripts/test-prod-bundle.mjs",
-    "trace:logo": "node scripts/trace-logo.mjs",
     "gen:logo": "node scripts/gen-logo-tsx.mjs",
-    "logo": "npm run trace:logo && npm run gen:logo",
+    "logo": "npm run gen:logo",
     "generate:ringtone": "node scripts/generate-ringtone.mjs",
     "push": "node server/push.mjs"
   },
@@ -39,7 +38,6 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
-    "@resvg/resvg-js": "^2.6.2",
     "@sparticuz/chromium": "^158.0.1",
     "@tailwindcss/vite": "4.1.12",
     "@testing-library/dom": "10.4.1",
@@ -56,7 +54,6 @@
     "globals": "15.11.0",
     "jsdom": "^28.1.0",
     "playwright": "^1.65.1",
-    "potrace": "^2.1.8",
     "prettier": "3.3.3",
     "puppeteer-core": "^25.19.0",
     "tailwindcss": "4.1.12",
