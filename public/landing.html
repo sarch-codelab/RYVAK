@@ -6,7 +6,7 @@
     <title>RYVAK — Built for players.</title>
     <meta
       name="description"
-      content="RYVAK — Built for players. Comunidad, squad y torneos para gamers. Sin que te baje los FPS."
+      content="RYVAK — Built for players. Comunidad, squad, torneos y bots para gamers. Voz que no te baja los FPS."
     />
     <meta name="theme-color" content="#0A0A0B" />
     <meta name="color-scheme" content="dark" />
@@ -16,7 +16,7 @@
     <meta property="og:title" content="RYVAK — Built for players." />
     <meta
       property="og:description"
-      content="Comunidad, squad y torneos para gamers. Sin que te baje los FPS."
+      content="Comunidad, squad, torneos y bots para gamers. Voz que no te baja los FPS."
     />
     <meta property="og:image" content="brand/og-image.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -44,15 +44,19 @@
         --carbon-700: #1a1a1d;
         --carbon-600: #242428;
         --text: #f2f0f5;
-        --text-dim: rgba(242, 240, 245, 0.62);
-        --text-faint: rgba(242, 240, 245, 0.38);
+        --text-dim: rgba(242, 240, 245, 0.66);
+        --text-faint: rgba(242, 240, 245, 0.42);
         --violet: #7c3aed;
         --violet-soft: #9d6bff;
         --violet-deep: #5b21b6;
         --acid: #a3f51e;
+        --amber: #f5b324;
+        --discord: #5865f2;
         --border: rgba(255, 255, 255, 0.08);
+        --border-strong: rgba(255, 255, 255, 0.14);
         --display: 'Space Grotesk', system-ui, sans-serif;
         --body: 'Inter', system-ui, -apple-system, sans-serif;
+        --radius: 16px;
       }
 
       *,
@@ -64,6 +68,7 @@
       html {
         scroll-behavior: smooth;
         -webkit-text-size-adjust: 100%;
+        scroll-padding-top: 84px;
       }
 
       body {
@@ -79,7 +84,8 @@
 
       h1,
       h2,
-      h3 {
+      h3,
+      h4 {
         font-family: var(--display);
         letter-spacing: -0.03em;
         line-height: 1.05;
@@ -96,21 +102,52 @@
         display: block;
       }
 
+      button {
+        font: inherit;
+        color: inherit;
+      }
+
+      ::selection {
+        background: rgba(163, 245, 30, 0.28);
+        color: #fff;
+      }
+
       .wrap {
         width: 100%;
-        max-width: 1140px;
+        max-width: 1160px;
         margin: 0 auto;
         padding: 0 24px;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
       }
 
       /* ---------------------------- navegación --------------------------- */
       .nav {
         position: sticky;
         top: 0;
-        z-index: 50;
-        background: rgba(10, 10, 11, 0.82);
-        backdrop-filter: blur(14px);
-        border-bottom: 1px solid var(--border);
+        z-index: 60;
+        background: rgba(10, 10, 11, 0.72);
+        backdrop-filter: blur(16px) saturate(140%);
+        -webkit-backdrop-filter: blur(16px) saturate(140%);
+        border-bottom: 1px solid transparent;
+        transition:
+          border-color 0.2s ease,
+          background-color 0.2s ease;
+      }
+
+      .nav.scrolled {
+        background: rgba(10, 10, 11, 0.9);
+        border-bottom-color: var(--border);
       }
 
       .nav-inner {
@@ -129,6 +166,7 @@
         font-weight: 700;
         font-size: 19px;
         letter-spacing: -0.03em;
+        flex-shrink: 0;
       }
 
       /* El wordmark respeta su proporción 1200:164 y hereda el color del texto.
@@ -148,19 +186,71 @@
 
       .nav-links {
         display: flex;
-        gap: 26px;
+        gap: 4px;
         font-size: 14px;
         color: var(--text-dim);
       }
 
+      .nav-links a {
+        padding: 8px 12px;
+        border-radius: 9px;
+        transition:
+          color 0.15s ease,
+          background-color 0.15s ease;
+      }
+
       .nav-links a:hover {
         color: var(--text);
+        background: rgba(255, 255, 255, 0.05);
       }
 
       .nav-cta {
         display: flex;
         gap: 10px;
         align-items: center;
+      }
+
+      .nav-toggle {
+        display: none;
+        width: 40px;
+        height: 40px;
+        border-radius: 11px;
+        border: 1px solid var(--border-strong);
+        background: transparent;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+      }
+
+      .nav-toggle:hover {
+        background: rgba(255, 255, 255, 0.06);
+      }
+
+      .mobile-menu {
+        display: none;
+        border-top: 1px solid var(--border);
+        padding: 12px 24px 18px;
+        background: rgba(10, 10, 11, 0.97);
+      }
+
+      .mobile-menu.open {
+        display: block;
+      }
+
+      .mobile-menu a {
+        display: block;
+        padding: 12px 4px;
+        font-size: 15px;
+        color: var(--text-dim);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      }
+
+      .mobile-menu a:last-child {
+        border-bottom: 0;
+      }
+
+      .mobile-menu a:hover {
+        color: var(--text);
       }
 
       /* ------------------------------ botones ---------------------------- */
@@ -180,26 +270,35 @@
           transform 0.12s ease,
           background-color 0.18s ease,
           border-color 0.18s ease,
+          box-shadow 0.18s ease,
           opacity 0.18s ease;
         white-space: nowrap;
+        line-height: 1.2;
+      }
+
+      .btn:hover {
+        transform: translateY(-1px);
       }
 
       .btn:active {
-        transform: scale(0.985);
+        transform: translateY(0) scale(0.985);
       }
 
       .btn-primary {
-        background: var(--violet);
+        background: linear-gradient(135deg, #8b46ff, #6d28d9);
         color: #fff;
+        box-shadow: 0 10px 30px -12px rgba(124, 58, 237, 0.8);
       }
 
       .btn-primary:hover {
-        background: #6b2ed6;
+        background: linear-gradient(135deg, #9a5cff, #7c3aed);
+        box-shadow: 0 14px 34px -12px rgba(124, 58, 237, 0.9);
       }
 
       .btn-acid {
         background: var(--acid);
         color: var(--carbon-900);
+        box-shadow: 0 10px 30px -14px rgba(163, 245, 30, 0.7);
       }
 
       .btn-acid:hover {
@@ -207,7 +306,7 @@
       }
 
       .btn-discord {
-        background: #5865f2;
+        background: var(--discord);
         color: #fff;
         font-weight: 700;
       }
@@ -233,6 +332,12 @@
         border-radius: 13px;
       }
 
+      .btn-sm {
+        font-size: 13px;
+        padding: 9px 14px;
+        border-radius: 10px;
+      }
+
       .btn svg {
         flex-shrink: 0;
       }
@@ -240,28 +345,53 @@
       /* ------------------------------- hero ------------------------------ */
       .hero {
         position: relative;
-        padding: 84px 0 64px;
+        padding: 88px 0 56px;
         overflow: hidden;
+        isolation: isolate;
       }
 
-      /* Halo violeta del fondo: puro CSS, sin imagen */
+      /* Fondo del hero: rejilla tenue + dos halos. Puro CSS, sin imágenes. */
       .hero::before {
         content: '';
         position: absolute;
-        top: -280px;
-        left: 50%;
-        transform: translateX(-50%);
-        width: 900px;
-        height: 620px;
-        background: radial-gradient(circle, rgba(124, 58, 237, 0.28), transparent 66%);
+        inset: 0;
+        z-index: -2;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+        background-size: 56px 56px;
+        mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 78%);
+        -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 78%);
+      }
+
+      .hero::after {
+        content: '';
+        position: absolute;
+        z-index: -1;
+        inset: -30% -10% auto -10%;
+        height: 90%;
+        background:
+          radial-gradient(38% 46% at 22% 28%, rgba(124, 58, 237, 0.36), transparent 72%),
+          radial-gradient(30% 38% at 82% 18%, rgba(163, 245, 30, 0.12), transparent 70%),
+          radial-gradient(30% 40% at 62% 62%, rgba(88, 101, 242, 0.16), transparent 72%);
+        filter: blur(30px);
         pointer-events: none;
-        filter: blur(40px);
+        animation: aurora 18s ease-in-out infinite alternate;
+      }
+
+      @keyframes aurora {
+        0% {
+          transform: translate3d(-2%, 0, 0) scale(1);
+        }
+        100% {
+          transform: translate3d(2%, 2%, 0) scale(1.06);
+        }
       }
 
       .hero-inner {
         position: relative;
         display: grid;
-        grid-template-columns: 1.05fr 0.95fr;
+        grid-template-columns: 1.04fr 0.96fr;
         gap: 56px;
         align-items: center;
       }
@@ -275,33 +405,53 @@
         letter-spacing: 0.22em;
         text-transform: uppercase;
         color: var(--acid);
-        margin-bottom: 22px;
+        margin: 0 0 20px;
+        padding: 7px 12px 7px 10px;
+        border-radius: 999px;
+        border: 1px solid rgba(163, 245, 30, 0.24);
+        background: rgba(163, 245, 30, 0.07);
       }
 
-      .eyebrow::before {
-        content: '';
-        width: 22px;
-        height: 2px;
+      .eyebrow .pulse {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
         background: var(--acid);
-        display: block;
+        box-shadow: 0 0 0 0 rgba(163, 245, 30, 0.6);
+        animation: pulse 2.2s ease-out infinite;
+      }
+
+      @keyframes pulse {
+        0% {
+          box-shadow: 0 0 0 0 rgba(163, 245, 30, 0.55);
+        }
+        70% {
+          box-shadow: 0 0 0 7px rgba(163, 245, 30, 0);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgba(163, 245, 30, 0);
+        }
       }
 
       .hero h1 {
-        font-size: clamp(42px, 6.2vw, 74px);
+        font-size: clamp(42px, 6vw, 72px);
         font-weight: 700;
         margin-bottom: 22px;
       }
 
       .hero h1 em {
         font-style: normal;
-        color: var(--acid);
+        background: linear-gradient(100deg, #b9ff3f 0%, #a3f51e 45%, #6fe26b 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
       }
 
       .hero p.lead {
         font-size: 18px;
         color: var(--text-dim);
-        max-width: 480px;
-        margin: 0 0 32px;
+        max-width: 500px;
+        margin: 0 0 30px;
         line-height: 1.62;
       }
 
@@ -318,6 +468,7 @@
         display: flex;
         align-items: center;
         gap: 7px;
+        margin: 0;
       }
 
       .dot-live {
@@ -326,16 +477,33 @@
         border-radius: 50%;
         background: var(--acid);
         box-shadow: 0 0 0 3px rgba(163, 245, 30, 0.15);
+        flex-shrink: 0;
       }
 
       /* Maqueta del producto en el hero */
+      .mock-wrap {
+        position: relative;
+        min-width: 0;
+      }
+
+      .mock-wrap::before {
+        content: '';
+        position: absolute;
+        inset: 8% 4% -6% 4%;
+        background: linear-gradient(135deg, rgba(124, 58, 237, 0.55), rgba(163, 245, 30, 0.22));
+        filter: blur(46px);
+        opacity: 0.5;
+        z-index: -1;
+        pointer-events: none;
+      }
+
       .mock {
         position: relative;
         border-radius: 16px;
-        border: 1px solid var(--border);
+        border: 1px solid var(--border-strong);
         background: var(--carbon-800);
         box-shadow:
-          0 30px 80px -30px rgba(0, 0, 0, 0.9),
+          0 34px 90px -32px rgba(0, 0, 0, 0.95),
           0 0 0 1px rgba(124, 58, 237, 0.14);
         overflow: hidden;
         transform: perspective(1200px) rotateY(-4deg) rotateX(1.4deg);
@@ -357,9 +525,25 @@
         background: rgba(255, 255, 255, 0.14);
       }
 
+      .mock-url {
+        margin-left: 8px;
+        flex: 1;
+        height: 20px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.05);
+        font-size: 9px;
+        color: var(--text-faint);
+        display: flex;
+        align-items: center;
+        padding: 0 8px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        letter-spacing: 0.02em;
+      }
+
       .mock-body {
         display: flex;
-        min-height: 300px;
+        min-height: 306px;
       }
 
       .mock-rail {
@@ -371,6 +555,7 @@
         align-items: center;
         gap: 8px;
         background: var(--carbon-900);
+        flex-shrink: 0;
       }
 
       .mock-rail span {
@@ -410,7 +595,7 @@
         text-transform: uppercase;
         letter-spacing: 0.14em;
         color: var(--text-faint);
-        margin-bottom: 9px;
+        margin: 0 0 9px;
       }
 
       .mock-card {
@@ -442,6 +627,7 @@
       }
 
       .mock-name {
+        display: block;
         font-size: 11px;
         font-weight: 600;
         white-space: nowrap;
@@ -450,6 +636,7 @@
       }
 
       .mock-sub {
+        display: block;
         font-size: 9px;
         color: var(--text-faint);
       }
@@ -466,7 +653,7 @@
         align-items: flex-end;
         gap: 2px;
         height: 20px;
-        margin-top: 4px;
+        margin-top: 6px;
       }
 
       .mock-meter i {
@@ -474,20 +661,153 @@
         border-radius: 1px;
         background: rgba(255, 255, 255, 0.09);
         display: block;
+        height: 20%;
       }
 
       .mock-meter i.hot {
         background: var(--acid);
+        animation: meter 1.8s ease-in-out infinite alternate;
+      }
+
+      .mock-meter i:nth-child(2) {
+        animation-delay: 0.2s;
+      }
+      .mock-meter i:nth-child(3) {
+        animation-delay: 0.4s;
+      }
+      .mock-meter i:nth-child(4) {
+        animation-delay: 0.1s;
+      }
+      .mock-meter i:nth-child(5) {
+        animation-delay: 0.5s;
+      }
+      .mock-meter i:nth-child(6) {
+        animation-delay: 0.3s;
+      }
+      .mock-meter i:nth-child(7) {
+        animation-delay: 0.6s;
+      }
+
+      @keyframes meter {
+        from {
+          transform: scaleY(0.55);
+        }
+        to {
+          transform: scaleY(1.15);
+        }
+      }
+
+      .mock-meter i {
+        transform-origin: bottom;
+      }
+
+      .mock-badge {
+        position: absolute;
+        right: -14px;
+        bottom: 28px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 14px;
+        border-radius: 13px;
+        border: 1px solid rgba(163, 245, 30, 0.3);
+        background: rgba(14, 18, 10, 0.92);
+        backdrop-filter: blur(10px);
+        box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.9);
+        font-size: 11.5px;
+        font-weight: 600;
+      }
+
+      .mock-badge strong {
+        color: var(--acid);
+        font-weight: 800;
+      }
+
+      .mock-badge span.ring {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        background: rgba(163, 245, 30, 0.14);
+        color: var(--acid);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      /* ------------------------- franja de datos ------------------------- */
+      .strip {
+        border-block: 1px solid var(--border);
+        background: var(--carbon-800);
+      }
+
+      .strip-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+      }
+
+      .strip-item {
+        padding: 22px 20px;
+        border-right: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .strip-item:last-child {
+        border-right: 0;
+      }
+
+      .strip-item .ico {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        background: rgba(124, 58, 237, 0.16);
+        color: var(--violet-soft);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .strip-item.acid .ico {
+        background: rgba(163, 245, 30, 0.12);
+        color: var(--acid);
+      }
+
+      .strip-item strong {
+        display: block;
+        font-family: var(--display);
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+
+      .strip-item span {
+        display: block;
+        font-size: 12px;
+        color: var(--text-dim);
       }
 
       /* ------------------------------ secciones -------------------------- */
       section {
-        padding: 76px 0;
+        padding: 80px 0;
+      }
+
+      .alt {
+        background: var(--carbon-800);
+        border-block: 1px solid var(--border);
       }
 
       .sec-head {
-        max-width: 620px;
+        max-width: 640px;
         margin-bottom: 44px;
+      }
+
+      .sec-head.center {
+        margin-inline: auto;
+        text-align: center;
       }
 
       .sec-head h2 {
@@ -519,18 +839,26 @@
       }
 
       .card {
+        position: relative;
         background: var(--carbon-800);
         border: 1px solid var(--border);
-        border-radius: 15px;
+        border-radius: var(--radius);
         padding: 24px;
         transition:
           border-color 0.2s ease,
-          transform 0.2s ease;
+          transform 0.2s ease,
+          box-shadow 0.2s ease;
+        overflow: hidden;
+      }
+
+      .alt .card {
+        background: var(--carbon-700);
       }
 
       .card:hover {
         border-color: rgba(124, 58, 237, 0.45);
-        transform: translateY(-2px);
+        transform: translateY(-3px);
+        box-shadow: 0 20px 40px -26px rgba(0, 0, 0, 0.9);
       }
 
       .card .ico {
@@ -553,7 +881,9 @@
        * de color.
        */
       .card .ico svg,
-      .mock-rail span svg {
+      .mock-rail span svg,
+      .strip-item .ico svg,
+      .mock-badge svg {
         display: block;
         flex-shrink: 0;
       }
@@ -585,10 +915,100 @@
         letter-spacing: 0.04em;
       }
 
+      /* Sección destacada: RYVAK Developer */
+      .dev-grid {
+        display: grid;
+        grid-template-columns: 0.95fr 1.05fr;
+        gap: 44px;
+        align-items: center;
+      }
+
+      .dev-list {
+        list-style: none;
+        margin: 26px 0 28px;
+        padding: 0;
+        display: grid;
+        gap: 12px;
+      }
+
+      .dev-list li {
+        display: flex;
+        gap: 10px;
+        font-size: 14.5px;
+        color: var(--text-dim);
+        line-height: 1.5;
+      }
+
+      .dev-list li svg {
+        flex-shrink: 0;
+        margin-top: 3px;
+        color: var(--acid);
+      }
+
+      .dev-list strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .code-card {
+        border-radius: var(--radius);
+        border: 1px solid var(--border-strong);
+        background: #0c0c0e;
+        overflow: hidden;
+        box-shadow: 0 30px 70px -34px rgba(0, 0, 0, 0.95);
+      }
+
+      .code-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 11px 14px;
+        border-bottom: 1px solid var(--border);
+        background: var(--carbon-700);
+        font-size: 11.5px;
+        color: var(--text-faint);
+      }
+
+      .code-head .lang {
+        margin-left: auto;
+        font-weight: 700;
+        font-size: 10px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--amber);
+      }
+
+      .code-body {
+        margin: 0;
+        padding: 16px 18px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12.5px;
+        line-height: 1.75;
+        overflow-x: auto;
+        color: #d7d3e0;
+        tab-size: 2;
+      }
+
+      .code-body .c {
+        color: rgba(242, 240, 245, 0.38);
+      }
+      .code-body .k {
+        color: #c4a1ff;
+      }
+      .code-body .s {
+        color: #a3f51e;
+      }
+      .code-body .f {
+        color: #7fd3ff;
+      }
+      .code-body .p {
+        color: #f5b324;
+      }
+
       /* Comparativa */
       .compare {
         border: 1px solid var(--border);
-        border-radius: 15px;
+        border-radius: var(--radius);
         overflow: hidden;
         background: var(--carbon-800);
       }
@@ -669,9 +1089,13 @@
       .step {
         background: var(--carbon-800);
         border: 1px solid var(--border);
-        border-radius: 15px;
+        border-radius: var(--radius);
         padding: 24px;
         position: relative;
+      }
+
+      .alt .step {
+        background: var(--carbon-700);
       }
 
       .step::before {
@@ -703,38 +1127,110 @@
         margin: 0;
       }
 
+      /* Preguntas frecuentes */
+      .faq {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+        align-items: start;
+      }
+
+      .faq details {
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--carbon-800);
+        padding: 0 18px;
+        transition: border-color 0.2s ease;
+      }
+
+      .faq details[open] {
+        border-color: rgba(163, 245, 30, 0.28);
+      }
+
+      .faq summary {
+        cursor: pointer;
+        list-style: none;
+        padding: 16px 28px 16px 0;
+        font-size: 14.5px;
+        font-weight: 600;
+        position: relative;
+        color: var(--text);
+      }
+
+      .faq summary::-webkit-details-marker {
+        display: none;
+      }
+
+      .faq summary::after {
+        content: '+';
+        position: absolute;
+        right: 0;
+        top: 50%;
+        transform: translateY(-50%);
+        font-size: 18px;
+        font-weight: 500;
+        color: var(--acid);
+        line-height: 1;
+      }
+
+      .faq details[open] summary::after {
+        content: '−';
+      }
+
+      .faq details p {
+        margin: 0 0 16px;
+        font-size: 13.5px;
+        color: var(--text-dim);
+        line-height: 1.65;
+      }
+
       /* CTA final */
       .cta {
         position: relative;
-        border-radius: 20px;
+        border-radius: 22px;
         border: 1px solid rgba(124, 58, 237, 0.35);
-        background: linear-gradient(135deg, rgba(124, 58, 237, 0.2), rgba(10, 10, 11, 0.9) 62%);
-        padding: 56px 40px;
+        background:
+          radial-gradient(60% 90% at 15% 0%, rgba(124, 58, 237, 0.3), transparent 70%),
+          linear-gradient(160deg, #17131f 0%, #0d0d0f 65%);
+        padding: 60px 40px;
         text-align: center;
         overflow: hidden;
+      }
+
+      .cta::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+        background-size: 48px 48px;
+        mask-image: radial-gradient(ellipse 70% 80% at 50% 50%, #000 25%, transparent 75%);
+        -webkit-mask-image: radial-gradient(ellipse 70% 80% at 50% 50%, #000 25%, transparent 75%);
+        pointer-events: none;
       }
 
       .cta::after {
         content: '';
         position: absolute;
-        bottom: -160px;
+        bottom: -170px;
         left: 50%;
         transform: translateX(-50%);
-        width: 620px;
+        width: 640px;
         height: 320px;
-        background: radial-gradient(circle, rgba(163, 245, 30, 0.14), transparent 68%);
+        background: radial-gradient(circle, rgba(163, 245, 30, 0.16), transparent 68%);
         pointer-events: none;
       }
 
       .cta h2 {
-        font-size: clamp(28px, 4vw, 44px);
+        font-size: clamp(30px, 4.2vw, 46px);
         margin-bottom: 16px;
         position: relative;
       }
 
       .cta p {
         color: var(--text-dim);
-        max-width: 460px;
+        max-width: 470px;
         margin: 0 auto 30px;
         position: relative;
       }
@@ -750,7 +1246,7 @@
       /* Footer */
       footer {
         border-top: 1px solid var(--border);
-        padding: 38px 0;
+        padding: 40px 0;
         color: var(--text-faint);
         font-size: 13px;
       }
@@ -779,6 +1275,7 @@
       .foot-links {
         display: flex;
         gap: 20px;
+        flex-wrap: wrap;
       }
 
       .foot-links a:hover {
@@ -786,8 +1283,9 @@
       }
 
       /* ------------------------------ responsive ------------------------- */
-      @media (max-width: 900px) {
-        .hero-inner {
+      @media (max-width: 960px) {
+        .hero-inner,
+        .dev-grid {
           grid-template-columns: 1fr;
           gap: 44px;
         }
@@ -796,13 +1294,38 @@
           transform: none;
         }
 
+        .mock-badge {
+          right: 10px;
+        }
+
         .grid,
         .steps {
+          grid-template-columns: 1fr 1fr;
+        }
+
+        .faq {
           grid-template-columns: 1fr;
         }
 
-        .nav-links {
+        .strip-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+
+        .strip-item:nth-child(2) {
+          border-right: 0;
+        }
+
+        .strip-item:nth-child(-n + 2) {
+          border-bottom: 1px solid var(--border);
+        }
+
+        .nav-links,
+        .nav-cta .btn-ghost {
           display: none;
+        }
+
+        .nav-toggle {
+          display: inline-flex;
         }
 
         .hero {
@@ -825,13 +1348,14 @@
         }
 
         .cta {
-          padding: 40px 22px;
+          padding: 44px 22px;
         }
       }
 
-      @media (max-width: 560px) {
-        .nav-cta .btn-ghost {
-          display: none;
+      @media (max-width: 620px) {
+        .grid,
+        .steps {
+          grid-template-columns: 1fr;
         }
 
         .hero-actions .btn {
@@ -846,6 +1370,35 @@
 
         .compare-row .us::before {
           display: none;
+        }
+
+        .mock-badge {
+          position: static;
+          margin-top: 12px;
+          width: fit-content;
+        }
+
+        .code-body {
+          font-size: 11.5px;
+        }
+      }
+
+      @media (max-width: 460px) {
+        .nav-cta .btn-discord {
+          display: none;
+        }
+
+        .strip-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .strip-item {
+          border-right: 0;
+          border-bottom: 1px solid var(--border);
+        }
+
+        .strip-item:last-child {
+          border-bottom: 0;
         }
       }
 
@@ -871,16 +1424,6 @@
         border-radius: 4px;
       }
 
-      @media (prefers-reduced-motion: reduce) {
-        *,
-        *::before,
-        *::after {
-          animation-duration: 0.001ms !important;
-          transition-duration: 0.001ms !important;
-          scroll-behavior: auto !important;
-        }
-      }
-
       /* Lo que aparece al hacer scroll */
       .reveal {
         opacity: 0;
@@ -896,6 +1439,15 @@
       }
 
       @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.001ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.001ms !important;
+          scroll-behavior: auto !important;
+        }
+
         .reveal {
           opacity: 1;
           transform: none;
@@ -908,7 +1460,7 @@
     <a href="#main" class="skip">Saltar al contenido</a>
 
     <!-- ============================ NAVEGACIÓN ========================== -->
-    <nav class="nav">
+    <nav class="nav" id="nav">
       <div class="wrap nav-inner">
         <a href="#" class="brand" aria-label="RYVAK — inicio">
           <img src="brand/mark-192.png" alt="" width="30" height="30" />
@@ -919,22 +1471,48 @@
 
         <div class="nav-links">
           <a href="#producto">Producto</a>
+          <a href="#developer">Developer</a>
           <a href="#rendimiento">Rendimiento</a>
           <a href="#seguridad">Seguridad</a>
-          <a href="#empezar">Empezar</a>
+          <a href="#faq">Preguntas</a>
         </div>
 
         <div class="nav-cta">
-          <a class="btn btn-ghost" href="app/#/auth">Entrar</a>
-          <a class="btn btn-discord" href="app/#/auth">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path
-                d="M20.317 4.369a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.6 12.6 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.056 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.009c.12.099.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.891.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.331c-1.182 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"
-              />
+          <a class="btn btn-ghost btn-sm" href="app/#/auth">Entrar</a>
+          <a class="btn btn-primary btn-sm" href="app/#/auth">Crear cuenta</a>
+          <button
+            type="button"
+            class="nav-toggle"
+            id="nav-toggle"
+            aria-label="Abrir menú"
+            aria-expanded="false"
+            aria-controls="mobile-menu"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4 7h16" />
+              <path d="M4 12h16" />
+              <path d="M4 17h16" />
             </svg>
-            Entrar
-          </a>
+          </button>
         </div>
+      </div>
+
+      <div class="mobile-menu" id="mobile-menu">
+        <a href="#producto">Producto</a>
+        <a href="#developer">Developer</a>
+        <a href="#rendimiento">Rendimiento</a>
+        <a href="#seguridad">Seguridad</a>
+        <a href="#faq">Preguntas</a>
+        <a href="app/#/auth">Entrar o crear cuenta</a>
       </div>
     </nav>
 
@@ -943,7 +1521,7 @@
       <header class="hero">
         <div class="wrap hero-inner">
           <div>
-            <p class="eyebrow">Built for players</p>
+            <p class="eyebrow"><span class="pulse" aria-hidden="true"></span>Built for players</p>
             <h1>
               Tu squad.<br />
               Tu torneo.<br />
@@ -951,81 +1529,194 @@
             </h1>
             <p class="lead">
               RYVAK es la comunidad donde encuentras grupo en un minuto, organizas torneos sin
-              Excel y hablas por voz sin que tu juego baje de frames.
+              Excel, hablas por voz sin perder frames y conectas tus propios bots.
             </p>
 
             <div class="hero-actions">
-              <a class="btn btn-discord btn-lg" href="app/#/auth">
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path
-                    d="M20.317 4.369a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.6 12.6 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.056 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.009c.12.099.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.891.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.331c-1.182 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"
-                  />
+              <a class="btn btn-primary btn-lg" href="app/#/auth">
+                Entrar a RYVAK
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M5 12h14" />
+                  <path d="m13 6 6 6-6 6" />
                 </svg>
-                Continuar con Discord
               </a>
-              <a class="btn btn-ghost btn-lg" href="app/#/auth">Crear cuenta</a>
+              <a class="btn btn-ghost btn-lg" href="#producto">Ver qué trae</a>
             </div>
 
             <p class="hero-note">
               <span class="dot-live" aria-hidden="true"></span>
-              Entras con tu cuenta de Discord. Sin tarjeta, sin instalar nada.
+              Correo o Discord. Funciona en el navegador, sin instalar nada.
             </p>
           </div>
 
           <!-- Maqueta del producto -->
-          <div class="mock" role="img" aria-label="Vista previa de la app: búsqueda de grupo y medidor de voz">
-            <div class="mock-bar">
-              <span class="mock-dot"></span>
-              <span class="mock-dot"></span>
-              <span class="mock-dot"></span>
-            </div>
-            <div class="mock-body">
-              <div class="mock-rail">
-                <img src="brand/mark-192.png" alt="" />
-                <span class="on"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6"/><path d="m16 16 4 4"/><path d="m19 21 2-2"/><path d="M9.5 6.5 21 18v3h-3L6.5 9.5"/><path d="m11 5-6 6"/><path d="m4 2 2 2"/></svg></span>
-                <span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 3 12l9 9 9-9-9-9Z"/></svg></span>
-                <span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span>
-                <span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4 3 20h18L12 4Z"/></svg></span>
+          <div class="mock-wrap">
+            <div
+              class="mock"
+              role="img"
+              aria-label="Vista previa de la app: búsqueda de grupo, medidor de voz y estado del bot"
+            >
+              <div class="mock-bar">
+                <span class="mock-dot"></span>
+                <span class="mock-dot"></span>
+                <span class="mock-dot"></span>
+                <span class="mock-url">ryvak-app.vercel.app/app/#/lfg</span>
               </div>
-              <div class="mock-panel">
-                <p class="mock-title">Buscar grupo · Valorant · LATAM</p>
-
-                <div class="mock-card">
-                  <span class="mock-avatar" style="background: rgba(255, 70, 85, 0.2); color: #ff4655">DP</span>
-                  <span class="mock-txt">
-                    <span class="mock-name">DavidPM · Ascendente 1</span>
-                    <span class="mock-sub">Ranked tranquilo, con micro</span>
-                  </span>
-                  <span class="mock-slots">3/5</span>
+              <div class="mock-body">
+                <div class="mock-rail">
+                  <img src="brand/mark-192.png" alt="" />
+                  <span class="on"
+                    ><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14.5 17.5 3 6V3h3l11.5 11.5" /><path d="m13 19 6-6" /><path d="m16 16 4 4" /><path d="m19 21 2-2" /><path d="M9.5 6.5 21 18v3h-3L6.5 9.5" /><path d="m11 5-6 6" /><path d="m4 2 2 2" /></svg
+                  ></span>
+                  <span
+                    ><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 3 12l9 9 9-9-9-9Z" /></svg
+                  ></span>
+                  <span
+                    ><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></svg
+                  ></span>
+                  <span
+                    ><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4 3 20h18L12 4Z" /></svg
+                  ></span>
                 </div>
+                <div class="mock-panel">
+                  <p class="mock-title">Buscar grupo · Valorant · LATAM</p>
 
-                <div class="mock-card">
-                  <span class="mock-avatar" style="background: rgba(245, 166, 35, 0.2); color: #f5a623">SD</span>
-                  <span class="mock-txt">
-                    <span class="mock-name">SaraDesign · Faceit 6</span>
-                    <span class="mock-sub">Premier, falta AWP</span>
-                  </span>
-                  <span class="mock-slots">4/5</span>
-                </div>
-
-                <p class="mock-title" style="margin-top: 12px">Voz · Squad</p>
-                <div class="mock-card" style="flex-direction: column; align-items: stretch">
-                  <div style="display: flex; align-items: center; gap: 8px">
-                    <span class="mock-avatar" style="background: rgba(163, 245, 30, 0.16); color: #a3f51e">TÚ</span>
+                  <div class="mock-card">
+                    <span class="mock-avatar" style="background: rgba(255, 70, 85, 0.2); color: #ff4655"
+                      >DP</span
+                    >
                     <span class="mock-txt">
-                      <span class="mock-name">Micrófono activo</span>
-                      <span class="mock-sub">Supresión de ruido: off</span>
+                      <span class="mock-name">DavidPM · Ascendente 1</span>
+                      <span class="mock-sub">Ranked tranquilo, con micro</span>
                     </span>
+                    <span class="mock-slots">3/5</span>
                   </div>
-                  <div class="mock-meter" aria-hidden="true">
-                    <i style="height: 30%"></i><i style="height: 55%" class="hot"></i><i style="height: 80%" class="hot"></i><i style="height: 62%" class="hot"></i><i style="height: 95%" class="hot"></i><i style="height: 48%" class="hot"></i><i style="height: 70%" class="hot"></i><i style="height: 35%"></i><i style="height: 20%"></i><i style="height: 14%"></i><i style="height: 10%"></i><i style="height: 8%"></i>
+
+                  <div class="mock-card">
+                    <span class="mock-avatar" style="background: rgba(245, 166, 35, 0.2); color: #f5a623"
+                      >SD</span
+                    >
+                    <span class="mock-txt">
+                      <span class="mock-name">SaraDesign · Faceit 6</span>
+                      <span class="mock-sub">Premier, falta AWP</span>
+                    </span>
+                    <span class="mock-slots">4/5</span>
+                  </div>
+
+                  <p class="mock-title" style="margin-top: 12px">Voz · Squad</p>
+                  <div class="mock-card" style="flex-direction: column; align-items: stretch">
+                    <div style="display: flex; align-items: center; gap: 8px">
+                      <span
+                        class="mock-avatar"
+                        style="background: rgba(163, 245, 30, 0.16); color: #a3f51e"
+                        >TÚ</span
+                      >
+                      <span class="mock-txt">
+                        <span class="mock-name">Micrófono activo</span>
+                        <span class="mock-sub">Supresión de ruido: off</span>
+                      </span>
+                    </div>
+                    <div class="mock-meter" aria-hidden="true">
+                      <i style="height: 30%"></i><i style="height: 55%" class="hot"></i
+                      ><i style="height: 80%" class="hot"></i><i style="height: 62%" class="hot"></i
+                      ><i style="height: 95%" class="hot"></i><i style="height: 48%" class="hot"></i
+                      ><i style="height: 70%" class="hot"></i><i style="height: 35%"></i
+                      ><i style="height: 20%"></i><i style="height: 14%"></i><i style="height: 10%"></i
+                      ><i style="height: 8%"></i>
+                    </div>
                   </div>
                 </div>
               </div>
+            </div>
+            <div class="mock-badge">
+              <span class="ring" aria-hidden="true">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="4" y="8" width="16" height="11" rx="3" />
+                  <path d="M12 4v4" />
+                  <path d="M8 13h.01" />
+                  <path d="M16 13h.01" />
+                </svg>
+              </span>
+              <span><strong>Ayudante</strong> · bot conectado</span>
             </div>
           </div>
         </div>
       </header>
+
+      <!-- ========================= FRANJA DE DATOS ===================== -->
+      <div class="strip">
+        <div class="wrap strip-grid">
+          <div class="strip-item acid">
+            <span class="ico" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
+              </svg>
+            </span>
+            <div>
+              <strong>Modo liviano</strong>
+              <span>Menos frames perdidos</span>
+            </div>
+          </div>
+          <div class="strip-item">
+            <span class="ico" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" />
+                <path d="M5 11a7 7 0 0 0 14 0" />
+                <path d="M12 18v3" />
+              </svg>
+            </span>
+            <div>
+              <strong>Voz WebRTC</strong>
+              <span>Malla y SFU</span>
+            </div>
+          </div>
+          <div class="strip-item">
+            <span class="ico" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3 4 6v6c0 4.5 3.2 8.2 8 9 4.8-.8 8-4.5 8-9V6l-8-3Z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+            </span>
+            <div>
+              <strong>Seguro por diseño</strong>
+              <span>Modo menor incluido</span>
+            </div>
+          </div>
+          <div class="strip-item">
+            <span class="ico" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="8" width="16" height="11" rx="3" />
+                <path d="M12 4v4" />
+                <path d="M8 13h.01" />
+                <path d="M16 13h.01" />
+              </svg>
+            </span>
+            <div>
+              <strong>RYVAK Developer</strong>
+              <span>Bots con API y token</span>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <!-- ============================ PRODUCTO ========================= -->
       <section id="producto">
@@ -1041,7 +1732,7 @@
 
           <div class="grid">
             <article class="card reveal">
-              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6"/><path d="m16 16 4 4"/><path d="m19 21 2-2"/><path d="M9.5 6.5 21 18v3h-3L6.5 9.5"/><path d="m11 5-6 6"/><path d="m4 2 2 2"/></svg></div>
+              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14.5 17.5 3 6V3h3l11.5 11.5" /><path d="m13 19 6-6" /><path d="m16 16 4 4" /><path d="m19 21 2-2" /><path d="M9.5 6.5 21 18v3h-3L6.5 9.5" /><path d="m11 5-6 6" /><path d="m4 2 2 2" /></svg></div>
               <h3>Buscar grupo de verdad</h3>
               <p>
                 Filtra por juego, región, rango, rol y horario. Un anuncio que caduca solo en dos
@@ -1051,7 +1742,7 @@
             </article>
 
             <article class="card reveal">
-              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 3 12l9 9 9-9-9-9Z"/></svg></div>
+              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 3 12l9 9 9-9-9-9Z" /></svg></div>
               <h3>Torneos con bracket</h3>
               <p>
                 Inscribe equipos, registra el marcador y el ganador avanza solo. Eliminación
@@ -1061,7 +1752,7 @@
             </article>
 
             <article class="card reveal">
-              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></div>
+              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></svg></div>
               <h3>Perfil que dice cómo juegas</h3>
               <p>
                 Juego principal, rango, roles y horario. Eso es lo que el matchmaking necesita para
@@ -1071,7 +1762,7 @@
             </article>
 
             <article class="card acid reveal">
-              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4 3 20h18L12 4Z"/></svg></div>
+              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4 3 20h18L12 4Z" /></svg></div>
               <h3>Voz que no te cuesta frames</h3>
               <p>
                 Audio entre navegadores, con supresión de ruido configurable. En competitivo se
@@ -1081,7 +1772,7 @@
             </article>
 
             <article class="card acid reveal">
-              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18" fill="currentColor" stroke="none" opacity=".35"/></svg></div>
+              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" /><path d="M12 3v18" /><path d="M12 3a9 9 0 0 1 0 18" fill="currentColor" stroke="none" opacity=".35" /></svg></div>
               <h3>Modo liviano automático</h3>
               <p>
                 Detecta tu equipo y apaga blur, animaciones y capas decorativas. Menos memoria,
@@ -1091,7 +1782,7 @@
             </article>
 
             <article class="card acid reveal">
-              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4 6v6c0 4.5 3.2 8.2 8 9 4.8-.8 8-4.5 8-9V6l-8-3Z"/><path d="M12 8v6"/><path d="M9 11h6"/></svg></div>
+              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4 6v6c0 4.5 3.2 8.2 8 9 4.8-.8 8-4.5 8-9V6l-8-3Z" /><path d="M12 8v6" /><path d="M9 11h6" /></svg></div>
               <h3>Seguridad desde el diseño</h3>
               <p>
                 Mensajes directos solo de amigos por defecto, aviso antes de abrir un enlace de
@@ -1103,8 +1794,65 @@
         </div>
       </section>
 
+      <!-- ============================ DEVELOPER ======================== -->
+      <section id="developer" class="alt">
+        <div class="wrap dev-grid">
+          <div class="reveal">
+            <p class="tag">RYVAK Developer</p>
+            <h2>Tu comunidad, tus reglas. Y tus bots.</h2>
+            <p style="color: var(--text-dim); font-size: 16.5px; margin: 14px 0 0">
+              Crea una aplicación en el panel, obtén el token de tu bot e invítalo a tus servidores.
+              Habla con la API por HTTPS como cualquier otro servicio.
+            </p>
+
+            <ul class="dev-list">
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
+                <span><strong>Panel en /app/developer.</strong> Lista de apps, pestañas General y Bot, y permiso para regenerar el token si lo pierdes.</span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
+                <span><strong>Token con hash.</strong> Solo se muestra una vez; en la base queda su hash, no la clave.</span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
+                <span><strong>Permisos por bot.</strong> Leer y enviar mensajes, gestionar mensajes, reacciones y ver miembros.</span>
+              </li>
+            </ul>
+
+            <a class="btn btn-acid btn-lg" href="app/#/developer">
+              Abrir RYVAK Developer
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
+            </a>
+          </div>
+
+          <div class="code-card reveal">
+            <div class="code-head">
+              <span class="mock-dot"></span>
+              <span class="mock-dot"></span>
+              <span class="mock-dot"></span>
+              <span style="margin-left: 6px">api de bots</span>
+              <span class="lang">HTTP</span>
+            </div>
+            <pre class="code-body"><code><span class="c"># El token del bot va en el cuerpo. Nunca hace falta sesión.</span>
+<span class="k">POST</span> <span class="s">/rest/v1/rpc/nx_bot_api</span>
+<span class="p">apikey:</span> &lt;llave pública&gt;
+<span class="p">Content-Type:</span> application/json
+
+{
+  <span class="f">"p_token"</span>: <span class="s">"ryv_…"</span>,
+  <span class="f">"p_method"</span>: <span class="s">"POST"</span>,
+  <span class="f">"p_path"</span>: <span class="s">"channels/&lt;id&gt;/messages"</span>,
+  <span class="f">"p_body"</span>: { <span class="f">"content"</span>: <span class="s">"GG, nos vemos en la próxima"</span> }
+}
+
+<span class="c">→ 200</span> { <span class="f">"message"</span>: { <span class="f">"id"</span>: <span class="s">"…"</span>, <span class="f">"author_name"</span>: <span class="s">"Ayudante"</span> } }</code></pre>
+          </div>
+        </div>
+      </section>
+
       <!-- =========================== RENDIMIENTO ======================= -->
-      <section id="rendimiento" style="background: var(--carbon-800); border-block: 1px solid var(--border)">
+      <section id="rendimiento">
         <div class="wrap">
           <div class="sec-head reveal">
             <p class="tag">Rendimiento</p>
@@ -1155,7 +1903,7 @@
       </section>
 
       <!-- ============================ SEGURIDAD ======================== -->
-      <section id="seguridad">
+      <section id="seguridad" class="alt">
         <div class="wrap">
           <div class="sec-head reveal">
             <p class="tag">Seguridad</p>
@@ -1168,32 +1916,32 @@
 
           <div class="grid">
             <article class="card reveal">
-              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6 8.5-6"/></svg></div>
+              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3.5 6.5 8.5 6 8.5-6" /></svg></div>
               <h3>Mensajes solo de amigos</h3>
               <p>Por defecto, nadie que no conozcas puede escribirte en privado. Se cambia, pero no es lo que viene puesto.</p>
             </article>
             <article class="card reveal">
-              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 3 12l9 9 9-9-9-9Z"/><path d="M12 8.5 8.5 12l3.5 3.5 3.5-3.5L12 8.5Z"/></svg></div>
+              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 3 12l9 9 9-9-9-9Z" /><path d="M12 8.5 8.5 12l3.5 3.5 3.5-3.5L12 8.5Z" /></svg></div>
               <h3>Modo menor</h3>
               <p>Un interruptor sube todas las protecciones a la vez: presencia oculta, imágenes de desconocidos difuminadas y contactos restringidos.</p>
             </article>
             <article class="card reveal">
-              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4.5"/><path d="M12 17.4v.2"/></svg></div>
+              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4 2.8 20h18.4L12 4Z" /><path d="M12 10v4.5" /><path d="M12 17.4v.2" /></svg></div>
               <h3>Aviso de enlaces de estafa</h3>
               <p>El mensaje se analiza antes del clic. Los dominios ya reportados no se abren sin confirmación explícita.</p>
             </article>
             <article class="card reveal">
-              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4 6v6c0 4.5 3.2 8.2 8 9 4.8-.8 8-4.5 8-9V6l-8-3Z"/><path d="M12 8v6"/><path d="M9 11h6"/></svg></div>
+              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4 6v6c0 4.5 3.2 8.2 8 9 4.8-.8 8-4.5 8-9V6l-8-3Z" /><path d="M12 8v6" /><path d="M9 11h6" /></svg></div>
               <h3>Reportes con estado</h3>
               <p>Cada reporte queda con fecha, motivo y seguimiento. No se pierde en un buzón vacío.</p>
             </article>
             <article class="card reveal">
-              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><rect x="8.5" y="8.5" width="7" height="7" rx="1"/></svg></div>
+              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="17" height="17" rx="2" /><rect x="8.5" y="8.5" width="7" height="7" rx="1" /></svg></div>
               <h3>Sin publicidad, nunca</h3>
               <p>Ni anuncios, ni nombres de marca en tus canales de voz. La monetización no puede pasar por interrumpir tu partida.</p>
             </article>
             <article class="card reveal">
-              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M10.5 8.5c1.6-1 3.5.2 3.5 2v3c0 1.8-1.9 3-3.5 2" stroke-width="1.6"/></svg></div>
+              <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" /><path d="M10.5 8.5c1.6-1 3.5.2 3.5 2v3c0 1.8-1.9 3-3.5 2" stroke-width="1.6" /></svg></div>
               <h3>Datos que se quedan contigo</h3>
               <p>Las métricas se miden en tu dispositivo. Sin rastreo entre sitios.</p>
             </article>
@@ -1202,7 +1950,7 @@
       </section>
 
       <!-- ============================= EMPEZAR ========================= -->
-      <section id="empezar" style="background: var(--carbon-800); border-block: 1px solid var(--border)">
+      <section id="empezar">
         <div class="wrap">
           <div class="sec-head reveal">
             <p class="tag">Empezar</p>
@@ -1212,32 +1960,86 @@
 
           <div class="steps">
             <article class="step reveal">
-              <h3>Entra con Discord</h3>
-              <p>Sin contraseña nueva ni formulario. Es el único botón de acceso, porque ya tienes cuenta.</p>
+              <h3>Crea tu cuenta</h3>
+              <p>Con correo o con Discord. Entras directo desde el navegador, sin descargar nada.</p>
             </article>
             <article class="step reveal">
               <h3>Completa tu perfil de jugador</h3>
               <p>Juego principal, rango, roles y región. Treinta segundos que hacen que el matchmaking funcione.</p>
             </article>
             <article class="step reveal">
-              <h3>Pulsa buscar grupo</h3>
-              <p>Ordena por afinidad y únete. Si no hay nada, publica y el anuncio caduca solo en dos horas.</p>
+              <h3>Busca grupo o crea tu servidor</h3>
+              <p>Únete a un squad por afinidad o arma tu comunidad con canales, voz y bots propios.</p>
             </article>
           </div>
         </div>
       </section>
 
+      <!-- ============================== FAQ ============================ -->
+      <section id="faq">
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <p class="tag">Preguntas frecuentes</p>
+            <h2>Lo que se suele preguntar antes de entrar</h2>
+          </div>
+
+          <div class="faq">
+            <details class="reveal">
+              <summary>¿Necesito instalar algo?</summary>
+              <p>
+                No. RYVAK funciona en el navegador, en computadora y en móvil. Solo necesitas
+                cuenta para entrar a tu comunidad.
+              </p>
+            </details>
+            <details class="reveal">
+              <summary>¿De verdad no baja los FPS?</summary>
+              <p>
+                El modo liviano detecta tu equipo y apaga blur, animaciones y capas decorativas.
+                Además puedes medir los FPS y la memoria desde el propio panel de rendimiento.
+              </p>
+            </details>
+            <details class="reveal">
+              <summary>¿Qué pasa con mis servidores de Discord?</summary>
+              <p>
+                No se importan solos: Discord no entrega canales ni mensajes por su API. Al entrar
+                con Discord traemos tu nombre, tu usuario y tu foto. Los servidores los creas o te
+                unes con una invitación.
+              </p>
+            </details>
+            <details class="reveal">
+              <summary>¿Puedo hacer mi propio bot?</summary>
+              <p>
+                Sí. Abre RYVAK Developer, crea una aplicación, copia el token una sola vez e invita
+                el bot a un servidor donde seas dueño o administrador.
+              </p>
+            </details>
+            <details class="reveal">
+              <summary>¿Cómo protege a los menores?</summary>
+              <p>
+                Los mensajes directos solo llegan de amigos por defecto, hay un modo menor que
+                refuerza todas las protecciones y los enlaces de estafa se avisan antes de abrirlos.
+              </p>
+            </details>
+            <details class="reveal">
+              <summary>¿Es gratis?</summary>
+              <p>
+                Sí, RYVAK es gratis y no muestra publicidad. No hay anuncios ni marcas dentro de los
+                canales de voz.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+
       <!-- ============================== CTA ============================ -->
-      <section>
+      <section style="padding-top: 0">
         <div class="wrap">
           <div class="cta reveal">
             <h2>Built for players.</h2>
-            <p>
-              Comunidad, squad y torneos. Sin que te baje los FPS.
-            </p>
+            <p>Comunidad, squad, torneos y bots. Sin que te baje los FPS.</p>
             <div class="cta-actions">
-              <a class="btn btn-acid btn-lg" href="app/#/auth">Entrar ahora</a>
-              <a class="btn btn-ghost btn-lg" href="app/#/auth">Entrar</a>
+              <a class="btn btn-acid btn-lg" href="app/#/auth">Crear cuenta gratis</a>
+              <a class="btn btn-ghost btn-lg" href="app/#/auth">Ya tengo cuenta</a>
             </div>
           </div>
         </div>
@@ -1247,10 +2049,11 @@
     <footer>
       <div class="wrap foot-inner">
         <span class="foot-brand">
-<!--WORDMARK:foot-wordmark-->
+          <!--WORDMARK:foot-wordmark-->
           <span>© 2026. Built for players.</span>
         </span>
         <div class="foot-links">
+          <a href="app/#/developer">Developer</a>
           <a href="app/#/seguridad">Seguridad</a>
           <a href="app/#/rendimiento">Rendimiento</a>
           <a href="app/#/auth">Abrir app</a>
@@ -1259,9 +2062,35 @@
     </footer>
 
     <script>
-      // Reveal al hacer scroll. Sin dependencias, un IntersectionObserver.
-      // Si el navegador no lo soporta, todo queda visible desde el inicio.
       (function () {
+        // Sombra del nav al bajar.
+        var nav = document.getElementById('nav');
+        var onScroll = function () {
+          if (window.scrollY > 8) nav.classList.add('scrolled');
+          else nav.classList.remove('scrolled');
+        };
+        window.addEventListener('scroll', onScroll, { passive: true });
+        onScroll();
+
+        // Menú móvil.
+        var toggle = document.getElementById('nav-toggle');
+        var menu = document.getElementById('mobile-menu');
+        if (toggle && menu) {
+          toggle.addEventListener('click', function () {
+            var open = menu.classList.toggle('open');
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            toggle.setAttribute('aria-label', open ? 'Cerrar menú' : 'Abrir menú');
+          });
+          menu.querySelectorAll('a').forEach(function (link) {
+            link.addEventListener('click', function () {
+              menu.classList.remove('open');
+              toggle.setAttribute('aria-expanded', 'false');
+            });
+          });
+        }
+
+        // Reveal al hacer scroll. Sin dependencias, un IntersectionObserver.
+        // Si el navegador no lo soporta, todo queda visible desde el inicio.
         var items = document.querySelectorAll('.reveal');
         if (!('IntersectionObserver' in window)) {
           items.forEach(function (el) {

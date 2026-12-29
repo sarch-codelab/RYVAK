@@ -5,6 +5,8 @@
  *  - `nx_bot_create_app`: crea app + bot y devuelve el token UNA vez.
  *  - `nx_bot_install`: añade el bot a un servidor (dueño o admin).
  *  - `nx_bot_regenerate_token`: genera un token nuevo y anula el anterior.
+ *  - Editar nombre/descripción va directo a `nx_bot_apps`: la RLS solo deja
+ *    tocar tus propias apps.
  *  - Las tablas `nx_bot_apps`, `nx_bots` y `nx_bot_installations` se leen
  *    con RLS: cada persona solo ve lo suyo.
  */
@@ -37,6 +39,11 @@ export interface BotApp {
   updatedAt: string;
   bot: BotInfo | null;
   installations: BotInstallation[];
+}
+
+export interface BotAppUpdate {
+  name: string;
+  description: string | null;
 }
 
 export interface CreatedBot {
@@ -236,18 +243,51 @@ export async function regenerateBotToken(
   return ok({ botId: row.bot_id, token: row.token });
 }
 
+/** Guarda el nombre y la descripción de una app. La RLS exige ser el dueño. */
+export async function updateBotApp(
+  appId: string,
+  input: BotAppUpdate,
+): Promise<DeveloperResult<BotAppUpdate>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  const name = input.name.trim();
+  if (name.length < 1 || name.length > 80) {
+    return fail('El nombre debe tener entre 1 y 80 caracteres');
+  }
+  const rawDescription = input.description?.trim() ?? '';
+  if (rawDescription.length > 280) {
+    return fail('La descripción no puede pasar de 280 caracteres');
+  }
+  const description = rawDescription || null;
+
+  const { data, error } = await client
+    .from('nx_bot_apps')
+    .update({ name, description, updated_at: new Date().toISOString() })
+    .eq('id', appId)
+    .select('name, description');
+  if (error) return fail(messageOf(error));
+  const rows = asArray<{ name: string; description: string | null }>(data);
+  if (rows.length === 0) return fail('No se pudo guardar la aplicación');
+  return ok({ name: rows[0].name, description: rows[0].description });
+}
+
 /** Instala un bot en un servidor. El servidor comprueba que eres dueño o admin. */
 export async function installBotOnSpace(
   botId: string,
   spaceId: string,
+  permissions?: string[],
 ): Promise<DeveloperResult<{ spaceId: string; botId: string; permissions: string[] }>> {
   const client = await getClient();
   if (!client) return fail('Sin conexión con el servidor');
   if (!botId || !spaceId) return fail('Elige un bot y un servidor');
+  if (permissions && permissions.length === 0) {
+    return fail('Marca al menos un permiso para el bot');
+  }
 
   const { data, error } = await client.rpc('nx_bot_install', {
     p_bot_id: botId,
     p_space_id: spaceId,
+    p_permissions: permissions ?? null,
   });
   if (error) return fail(messageOf(error));
 

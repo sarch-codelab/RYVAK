@@ -459,6 +459,11 @@ export function MessageList({
                       >
                         {author?.name ?? 'Desconocido'}
                       </span>
+                      {author?.isBot && (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#7C3AED]/25 text-[#B794FF] leading-none">
+                          BOT
+                        </span>
+                      )}
                       <time
                         className="text-[11px] text-(--app-text)/60"
                         dateTime={new Date(msg.createdAt).toISOString()}

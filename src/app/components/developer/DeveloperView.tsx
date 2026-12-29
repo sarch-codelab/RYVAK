@@ -6,6 +6,7 @@ import {
   Copy,
   KeyRound,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
   Server,
@@ -20,6 +21,7 @@ import {
   listBotApps,
   permissionLabel,
   regenerateBotToken,
+  updateBotApp,
   type AdminSpace,
   type BotApp,
   type CreatedBot,
@@ -95,6 +97,13 @@ export function DeveloperView() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [invitePerms, setInvitePerms] = useState<string[]>([]);
+
   const [freshToken, setFreshToken] = useState<CreatedBot | null>(null);
   const [regenOpen, setRegenOpen] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
@@ -155,6 +164,14 @@ export function DeveloperView() {
     setInviteError(null);
     setInviteOk(null);
   }, [selectedAppId]);
+
+  // Los permisos para invitar parten de los que trae el bot. Solo se
+  // reinician si cambia el bot, no cuando la lista se refresca.
+  const selectedBotId = selected?.bot?.id ?? null;
+  const selectedBotPermsKey = (selected?.bot?.permissions ?? []).join(',');
+  useEffect(() => {
+    setInvitePerms(selectedBotPermsKey ? selectedBotPermsKey.split(',') : []);
+  }, [selectedBotId, selectedBotPermsKey]);
 
   // El selector siempre apunta a un servidor donde el bot aún no está.
   useEffect(() => {
@@ -233,14 +250,53 @@ export function DeveloperView() {
     setSelectedAppId(created.appId);
   };
 
+  const openEdit = () => {
+    if (!selected) return;
+    setEditName(selected.name);
+    setEditDescription(selected.description ?? '');
+    setEditError(null);
+    setEditOpen(true);
+  };
+
+  const handleSaveEdit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selected) return;
+    setSavingEdit(true);
+    setEditError(null);
+    const result = await updateBotApp(selected.id, {
+      name: editName,
+      description: editDescription,
+    });
+    setSavingEdit(false);
+    if (!result.ok) {
+      setEditError(result.error);
+      return;
+    }
+    const saved = result.data;
+    setApps((prev) =>
+      prev.map((app) =>
+        app.id === selected.id
+          ? { ...app, name: saved.name, description: saved.description, updatedAt: new Date().toISOString() }
+          : app,
+      ),
+    );
+    setEditOpen(false);
+  };
+
   const handleInstall = async () => {
     const bot = selected?.bot;
     if (!bot || !spaceChoice) return;
+    if (invitePerms.length === 0) {
+      setInviteError('Marca al menos un permiso para el bot');
+      setInviteOk(null);
+      return;
+    }
     setInstalling(true);
     setInviteError(null);
     setInviteOk(null);
     const spaceName = spaces.find((space) => space.id === spaceChoice)?.name ?? 'el servidor';
-    const result = await installBotOnSpace(bot.id, spaceChoice);
+    const orderedPerms = bot.permissions.filter((permission) => invitePerms.includes(permission));
+    const result = await installBotOnSpace(bot.id, spaceChoice, orderedPerms);
     setInstalling(false);
     if (!result.ok) {
       setInviteError(result.error);
@@ -460,9 +516,19 @@ export function DeveloperView() {
                       className="rounded-2xl bg-(--app-bg-2) border border-white/10 p-4 space-y-4"
                     >
                       <div>
-                        <h3 className="text-sm font-bold text-(--app-text) mb-3">
-                          Información general
-                        </h3>
+                        <div className="flex items-center justify-between gap-2 mb-3">
+                          <h3 className="text-sm font-bold text-(--app-text)">
+                            Información general
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={openEdit}
+                            className="h-8 px-2.5 rounded-lg bg-(--app-bg-3) text-(--app-text)/75 hover:text-(--app-text) text-xs font-semibold flex items-center gap-1.5 flex-shrink-0 transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5" aria-hidden />
+                            Editar
+                          </button>
+                        </div>
                         <dl className="grid sm:grid-cols-2 gap-3">
                           <div className="rounded-xl bg-(--app-bg-1) border border-white/10 p-3 min-w-0">
                             <dt className="text-[11px] uppercase tracking-wider text-(--app-text)/45 font-semibold">
@@ -688,6 +754,45 @@ export function DeveloperView() {
                           de texto. Solo puedes añadirlo donde eres dueño o administrador.
                         </p>
 
+                        {selected.bot && (
+                          <fieldset className="mt-3">
+                            <legend className="text-[11px] font-bold uppercase tracking-wider text-(--app-text)/45">
+                              Permisos al invitar
+                            </legend>
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {(selected.bot.permissions ?? []).map((permission) => {
+                                const checked = invitePerms.includes(permission);
+                                return (
+                                  <label
+                                    key={permission}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors ${
+                                      checked
+                                        ? 'bg-[#A3F51E]/10 border-[#A3F51E]/40 text-(--app-text)'
+                                        : 'bg-(--app-bg-1) border-white/10 text-(--app-text)/60'
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => {
+                                        setInviteError(null);
+                                        setInviteOk(null);
+                                        setInvitePerms((prev) =>
+                                          prev.includes(permission)
+                                            ? prev.filter((item) => item !== permission)
+                                            : [...prev, permission],
+                                        );
+                                      }}
+                                      className="accent-[#A3F51E]"
+                                    />
+                                    {permissionLabel(permission)}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </fieldset>
+                        )}
+
                         {selected.bot && selected.bot.enabled ? (
                           availableSpaces.length > 0 ? (
                             <div className="mt-3 flex flex-col sm:flex-row gap-2">
@@ -799,6 +904,84 @@ export function DeveloperView() {
           </div>
         </div>
       </div>
+
+      <Modal
+        open={editOpen}
+        onClose={() => {
+          if (!savingEdit) setEditOpen(false);
+        }}
+        title="Editar aplicación"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setEditOpen(false)}
+              disabled={savingEdit}
+              className="h-10 px-4 rounded-xl bg-(--app-bg-3) text-(--app-text)/80 hover:text-(--app-text) text-sm font-semibold disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="developer-edit-form"
+              disabled={savingEdit}
+              className="h-10 px-4 rounded-xl bg-[#F5B324] text-[#0A0A0B] text-sm font-bold hover:bg-[#e0a51a] disabled:opacity-50 inline-flex items-center gap-2"
+            >
+              {savingEdit && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}
+              Guardar cambios
+            </button>
+          </>
+        }
+      >
+        <form id="developer-edit-form" onSubmit={(event) => void handleSaveEdit(event)} className="space-y-4">
+          <div>
+            <label
+              htmlFor="developer-edit-name"
+              className="block text-xs font-semibold text-(--app-text)/75 mb-1.5"
+            >
+              Nombre de la aplicación
+            </label>
+            <input
+              id="developer-edit-name"
+              type="text"
+              value={editName}
+              onChange={(event) => setEditName(event.target.value)}
+              maxLength={80}
+              required
+              autoComplete="off"
+              className="w-full h-10 px-3 rounded-xl bg-(--app-bg-2) border border-white/10 text-sm text-(--app-text) placeholder:text-(--app-text)/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B324]"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="developer-edit-description"
+              className="block text-xs font-semibold text-(--app-text)/75 mb-1.5"
+            >
+              Descripción <span className="text-(--app-text)/40 font-normal">(opcional)</span>
+            </label>
+            <textarea
+              id="developer-edit-description"
+              value={editDescription}
+              onChange={(event) => setEditDescription(event.target.value)}
+              maxLength={280}
+              rows={3}
+              placeholder="Para qué sirve tu bot"
+              className="w-full px-3 py-2.5 rounded-xl bg-(--app-bg-2) border border-white/10 text-sm text-(--app-text) placeholder:text-(--app-text)/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B324] resize-none"
+            />
+            <p className="mt-1 text-[11px] text-(--app-text)/45 text-right">
+              {editDescription.length}/280
+            </p>
+          </div>
+          {editError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-[#F04452]/30 bg-[#F04452]/10 px-3 py-2.5 text-xs text-[#F04452] leading-relaxed"
+            >
+              {editError}
+            </p>
+          )}
+        </form>
+      </Modal>
 
       <Modal
         open={regenOpen}

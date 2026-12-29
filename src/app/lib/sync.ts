@@ -145,6 +145,7 @@ async function doPullAll(): Promise<boolean> {
               handle: peer.handle,
               image: peer.image,
               accent: peer.accent ?? undefined,
+              isBot: peer.isBot,
             },
           ]),
         );

@@ -21,6 +21,8 @@ export interface SpaceMember {
   handle: string;
   role: SpaceRole;
   avatarUrl: string | null;
+  /** Cuenta técnica de un bot de RYVAK Developer. */
+  isBot: boolean;
 }
 
 /** Orden para pintar: primero el dueño, después admins, después el resto. */
@@ -66,7 +68,7 @@ export async function fetchSpaceMembers(spaceId: string): Promise<RolesResult<Sp
   const ids = rows.map((r) => (r as { user_id: string }).user_id);
   const { data: profiles, error: profilesError } = await client
     .from('nx_profiles')
-    .select('id, display_name, handle, avatar_url')
+    .select('id, display_name, handle, avatar_url, is_bot')
     .in('id', ids);
 
   if (profilesError) return { ok: false, error: profilesError.message };
@@ -74,7 +76,13 @@ export async function fetchSpaceMembers(spaceId: string): Promise<RolesResult<Sp
   const byId = new Map(
     (profiles ?? []).map((p) => [
       (p as { id: string }).id,
-      p as { id: string; display_name: string | null; handle: string | null; avatar_url: string | null },
+      p as {
+        id: string;
+        display_name: string | null;
+        handle: string | null;
+        avatar_url: string | null;
+        is_bot: boolean | null;
+      },
     ]),
   );
 
@@ -91,6 +99,7 @@ export async function fetchSpaceMembers(spaceId: string): Promise<RolesResult<Sp
         handle: profile?.handle ?? '',
         role: (role === 'owner' || role === 'admin' ? role : 'member') as SpaceRole,
         avatarUrl: await resolveImageUrl(profile?.avatar_url),
+        isBot: Boolean(profile?.is_bot),
       };
     }),
   );

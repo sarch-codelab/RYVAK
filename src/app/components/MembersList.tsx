@@ -227,6 +227,11 @@ function MemberGroup({ title, members, dim }: { title: string; members: User[]; 
                       {member.id === (getRemoteUserId() ?? OWN_USER_ID) && (
                         <span className="text-(--app-text)/50 font-normal"> (tú)</span>
                       )}
+                      {member.isBot && (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#7C3AED]/25 text-[#B794FF] flex-shrink-0">
+                          BOT
+                        </span>
+                      )}
                     </span>
                     {member.role === 'owner' && (
                       <Crown

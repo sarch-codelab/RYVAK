@@ -148,6 +148,11 @@ export function MembersPanel({ spaceId, spaceName, onClose, myRole }: MembersPan
                     <p className="text-sm font-medium text-(--app-text) truncate flex items-center gap-1.5">
                       {member.name}
                       {isMe && <span className="text-(--app-text)/50 font-normal">(tú)</span>}
+                      {member.isBot && (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#7C3AED]/25 text-[#B794FF] flex-shrink-0">
+                          BOT
+                        </span>
+                      )}
                       {member.role === 'owner' && (
                         <Crown className="w-3.5 h-3.5 text-[#F5B324]" aria-label="Propietario" />
                       )}

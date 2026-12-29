@@ -343,7 +343,7 @@ export function mergeRemote(input: {
   ownerId?: string | null;
   messages?: Record<string, RemoteMessage[]>;
   /** Perfiles de los compañeros, ya con la foto firmada. */
-  peers?: Record<string, Partial<Pick<User, 'name' | 'handle' | 'image' | 'accent'>>>;
+  peers?: Record<string, Partial<Pick<User, 'name' | 'handle' | 'image' | 'accent' | 'isBot'>>>;
   /** Amigos y solicitudes, tal como los da la base. */
   friends?: {
     id: string;
@@ -426,6 +426,7 @@ export function mergeRemote(input: {
           status: base?.status ?? 'offline',
           accent: peer.accent ?? base?.accent ?? '#7C3AED',
           role: base?.role,
+          isBot: peer.isBot ?? base?.isBot,
           image: 'image' in peer ? (peer.image ?? null) : (base?.image ?? null),
         };
       }

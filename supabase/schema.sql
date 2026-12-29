@@ -1110,13 +1110,15 @@ create policy ryvak_avatar_delete on storage.objects
 -- SECURITY DEFINER porque dentro consulta `nx_members`, que está protegida por
 -- RLS (sólo ves tus filas o las de tus espacios como dueño).
 -- ---------------------------------------------------------------------------
+drop function if exists public.nx_space_peers();
 create or replace function public.nx_space_peers()
 returns table (
   id uuid,
   display_name text,
   handle text,
   avatar_url text,
-  accent text
+  accent text,
+  is_bot boolean
 )
 language sql
 security definer
@@ -1124,8 +1126,9 @@ set search_path = public
 stable
 as $$
   -- Miembros de los espacios en los que estoy. El `is not distinct from`
-  -- evita depender de que auth.uid() nunca sea null.
-  select distinct p.id, p.display_name, p.handle, p.avatar_url, p.accent
+  -- evita depender de que auth.uid() nunca sea null. `is_bot` pinta la
+  -- etiqueta BOT en el chat y en la lista de miembros.
+  select distinct p.id, p.display_name, p.handle, p.avatar_url, p.accent, p.is_bot
   from public.nx_profiles p
   join public.nx_members m on m.user_id = p.id
   where m.space_id in (
@@ -1926,6 +1929,7 @@ declare
   v_channel public.nx_channels%rowtype;
   v_inst public.nx_bot_installations%rowtype;
   v_content text;
+  v_emoji text;
   v_msg public.nx_messages%rowtype;
 begin
   if p_token is null or p_token = '' then
@@ -2079,9 +2083,102 @@ begin
     end if;
   end if;
 
+  -- /channels/:channelId/messages/:messageId/reactions (POST añade, DELETE quita)
+  if v_path ~ '^channels/[0-9a-fA-F-]{36}/messages/[0-9a-fA-F-]{36}/reactions$' then
+    v_parts := string_to_array(v_path, '/');
+    select * into v_channel from public.nx_channels where id = v_parts[2]::uuid;
+    if not found then
+      raise exception using errcode = 'PT404', message = 'Canal no encontrado';
+    end if;
+    select * into v_inst from public.nx_bot_installations
+    where bot_id = v_bot.id and space_id = v_channel.space_id;
+    if not found then
+      raise exception using errcode = 'PT403', message = 'El bot no está instalado en ese servidor';
+    end if;
+    if not ('add_reactions' = any(v_inst.permissions)) then
+      raise exception using errcode = 'PT403', message = 'Falta el permiso add_reactions';
+    end if;
+    select * into v_msg from public.nx_messages
+    where id = v_parts[4]::uuid and conversation_id = v_channel.id::text;
+    if not found then
+      raise exception using errcode = 'PT404', message = 'Mensaje no encontrado';
+    end if;
+    v_emoji := trim(coalesce(v_body->>'emoji', ''));
+    if char_length(v_emoji) < 1 or char_length(v_emoji) > 16 then
+      raise exception using errcode = 'PT400', message = 'El emoji debe tener entre 1 y 16 caracteres';
+    end if;
+    if v_method = 'POST' then
+      insert into public.nx_reactions (message_id, user_id, emoji)
+      values (v_msg.id, v_bot.user_id, v_emoji)
+      on conflict (message_id, user_id, emoji) do nothing;
+    elsif v_method = 'DELETE' then
+      delete from public.nx_reactions
+      where message_id = v_msg.id and user_id = v_bot.user_id and emoji = v_emoji;
+    else
+      raise exception using errcode = 'PT405', message = 'Método no permitido';
+    end if;
+    return jsonb_build_object(
+      'message_id', v_msg.id,
+      'emoji', v_emoji,
+      'reacted', case when v_method = 'POST' then true else false end
+    );
+  end if;
+
+  -- /channels/:channelId/messages/:messageId (PATCH edita, DELETE borra)
+  if v_path ~ '^channels/[0-9a-fA-F-]{36}/messages/[0-9a-fA-F-]{36}$' then
+    v_parts := string_to_array(v_path, '/');
+    select * into v_channel from public.nx_channels where id = v_parts[2]::uuid;
+    if not found then
+      raise exception using errcode = 'PT404', message = 'Canal no encontrado';
+    end if;
+    select * into v_inst from public.nx_bot_installations
+    where bot_id = v_bot.id and space_id = v_channel.space_id;
+    if not found then
+      raise exception using errcode = 'PT403', message = 'El bot no está instalado en ese servidor';
+    end if;
+    if not ('manage_messages' = any(v_inst.permissions)) then
+      raise exception using errcode = 'PT403', message = 'Falta el permiso manage_messages';
+    end if;
+    select * into v_msg from public.nx_messages
+    where id = v_parts[4]::uuid and conversation_id = v_channel.id::text;
+    if not found then
+      raise exception using errcode = 'PT404', message = 'Mensaje no encontrado';
+    end if;
+
+    if v_method = 'PATCH' then
+      if v_msg.author_id <> v_bot.user_id then
+        raise exception using errcode = 'PT403', message = 'Un bot solo puede editar sus propios mensajes';
+      end if;
+      v_content := trim(coalesce(v_body->>'content', ''));
+      if char_length(v_content) < 1 or char_length(v_content) > 4000 then
+        raise exception using errcode = 'PT400', message = 'El mensaje debe tener entre 1 y 4000 caracteres';
+      end if;
+      update public.nx_messages
+      set content = v_content, edited_at = now()
+      where id = v_msg.id
+      returning * into v_msg;
+      return jsonb_build_object(
+        'message', jsonb_build_object(
+          'id', v_msg.id,
+          'conversation_id', v_msg.conversation_id,
+          'author_id', v_msg.author_id,
+          'author_name', v_msg.author_name,
+          'content', v_msg.content,
+          'edited_at', v_msg.edited_at
+        )
+      );
+    elsif v_method = 'DELETE' then
+      delete from public.nx_messages where id = v_msg.id;
+      return jsonb_build_object('deleted', true, 'id', v_msg.id);
+    else
+      raise exception using errcode = 'PT405', message = 'Método no permitido';
+    end if;
+  end if;
+
   raise exception using errcode = 'PT404', message = 'Ruta no encontrada';
 end;
 $$;
+
 
 -- ---------------------------------------------------------------------------
 -- Permisos de ejecución

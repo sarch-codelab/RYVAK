@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   createBotApp: vi.fn(),
   installBotOnSpace: vi.fn(),
   regenerateBotToken: vi.fn(),
+  updateBotApp: vi.fn(),
 }));
 
 vi.mock('../../lib/developer', async (importOriginal) => {
@@ -18,6 +19,7 @@ vi.mock('../../lib/developer', async (importOriginal) => {
     createBotApp: mocks.createBotApp,
     installBotOnSpace: mocks.installBotOnSpace,
     regenerateBotToken: mocks.regenerateBotToken,
+    updateBotApp: mocks.updateBotApp,
   };
 });
 
@@ -91,7 +93,10 @@ describe('panel RYVAK Developer', () => {
     fireEvent.click(screen.getByRole('button', { name: /Añadir a servidor/ }));
 
     await waitFor(() =>
-      expect(mocks.installBotOnSpace).toHaveBeenCalledWith('bot-1', 'space-1'),
+      expect(mocks.installBotOnSpace).toHaveBeenCalledWith('bot-1', 'space-1', [
+        'read_messages',
+        'send_messages',
+      ]),
     );
     expect(await screen.findByText(/Bot añadido a Mi servidor/)).toBeTruthy();
     expect(await screen.findByText('Instalado')).toBeTruthy();
@@ -177,6 +182,35 @@ describe('panel RYVAK Developer', () => {
     );
     expect(screen.getByRole('button', { name: 'Copiar token' })).toBeTruthy();
     expect(dialog.isConnected).toBe(false);
+  });
+
+  it('edita el nombre y la descripción desde General', async () => {
+    mocks.listBotApps.mockResolvedValue({ ok: true, data: [existingApp] });
+    mocks.listAdminSpaces.mockResolvedValue({ ok: true, data: [adminSpace] });
+    mocks.updateBotApp.mockResolvedValue({
+      ok: true,
+      data: { name: 'BotDev Pro', description: 'Ayuda en el servidor' },
+    });
+
+    render(<DeveloperView />);
+    fireEvent.click(await screen.findByRole('button', { name: /Editar/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Editar aplicación' });
+    fireEvent.change(screen.getByLabelText('Nombre de la aplicación'), {
+      target: { value: 'BotDev Pro' },
+    });
+    fireEvent.change(screen.getByLabelText(/Descripción/), {
+      target: { value: 'Ayuda en el servidor' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() =>
+      expect(mocks.updateBotApp).toHaveBeenCalledWith('app-1', {
+        name: 'BotDev Pro',
+        description: 'Ayuda en el servidor',
+      }),
+    );
+    expect(await screen.findByText('Ayuda en el servidor')).toBeTruthy();
+    expect(screen.getAllByText('BotDev Pro').length).toBeGreaterThan(0);
   });
 
   it('muestra el error si el servidor rechaza la invitación', async () => {

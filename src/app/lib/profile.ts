@@ -31,6 +31,8 @@ export interface RemotePeer {
   handle: string;
   image: string | null;
   accent: string | null;
+  /** True si la cuenta es un bot de RYVAK Developer. */
+  isBot: boolean;
 }
 
 export interface RemoteProfile {
@@ -293,6 +295,7 @@ export async function fetchPeers(): Promise<ProfileResult<Record<string, RemoteP
     handle: string | null;
     avatar_url: string | null;
     accent: string | null;
+    is_bot: boolean | null;
   }[];
 
   // Firmar en paralelo: con 20 compañeros, una detrás de otra son 20 viajes.
@@ -306,6 +309,7 @@ export async function fetchPeers(): Promise<ProfileResult<Record<string, RemoteP
           handle: row.handle ?? '',
           image,
           accent: row.accent ?? null,
+          isBot: Boolean(row.is_bot),
         },
       ] as const;
     }),

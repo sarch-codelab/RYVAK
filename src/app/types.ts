@@ -11,6 +11,8 @@ export interface User {
   /** Color de acento para el nombre en el chat. */
   accent: string;
   role?: 'owner' | 'admin' | 'member';
+  /** Cuenta técnica de un bot de RYVAK Developer. */
+  isBot?: boolean;
   /**
    * Foto de perfil ya resuelta (URL firmada o externa).
    *
