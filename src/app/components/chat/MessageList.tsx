@@ -31,6 +31,7 @@ import { pageBudget } from '../../lib/perf';
 import { useSocialState } from '../../store/social';
 import { getRemoteUserId, subscribeTyping, typingLabel } from '../../store/store';
 import { notifyTyping, notifyTypingStopped } from '../../lib/liveMessages';
+import { listSpaceCommands, matchCommands, type SpaceCommand } from '../../lib/botCommands';
 import { LinkWarning } from './LinkWarning';
 
 const PAGE_SIZE = 30;
@@ -45,6 +46,8 @@ interface MessageListProps {
    */
   me?: { name: string; avatar: string | null } | null;
   conversationId: string;
+  /** Servidor del canal, para autocompletar los comandos de sus bots. */
+  spaceId?: string | null;
   /** Nombre del canal o del usuario, para el estado vacío. */
   title: string;
   isChannel: boolean;
@@ -71,6 +74,7 @@ export function MessageList({
   users,
   me: myProfile,
   conversationId,
+  spaceId = null,
   title,
   isChannel,
   onSend: sendRaw,
@@ -100,6 +104,12 @@ export function MessageList({
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
+  /** Comandos de barra de los bots instalados en el servidor. */
+  const [commands, setCommands] = useState<SpaceCommand[]>([]);
+  /** Opción resaltada en la lista de sugerencias. */
+  const [commandIndex, setCommandIndex] = useState(0);
+  /** Cerrada con Escape: se vuelve a abrir al cambiar el texto. */
+  const [commandListClosed, setCommandListClosed] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   /** Mensaje resaltado por venir del buscador. */
@@ -243,6 +253,21 @@ export function MessageList({
     lastCount.current = messages.length;
   }, [messages.length]);
 
+  // Comandos disponibles: solo en canales de un servidor.
+  useEffect(() => {
+    if (!isChannel || !spaceId) {
+      setCommands([]);
+      return;
+    }
+    let cancelled = false;
+    void listSpaceCommands(spaceId).then((list) => {
+      if (!cancelled) setCommands(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isChannel, spaceId]);
+
   // Al cambiar de conversación, ir al final.
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -250,6 +275,8 @@ export function MessageList({
     setEditingId(null);
     setReplyTarget(null);
     setLocalFocusId(null);
+    setCommandIndex(0);
+    setCommandListClosed(false);
     requestAnimationFrame(() => {
       bottomRef.current?.scrollIntoView({ block: 'end' });
     });
@@ -269,12 +296,53 @@ export function MessageList({
     setDraft('');
     setPendingFiles([]);
     setReplyTarget(null);
+    setCommandListClosed(false);
+    setCommandIndex(0);
     // «Ya no escribo»: sin esto, el aviso de los demás seguía hasta caducar.
     notifyTypingStopped(conversationId, myName);
     inputRef.current?.focus();
   }, [draft, pendingFiles, sendRaw, conversationId, myName, replyTarget]);
 
+  // Sugerencias de comandos para lo que hay escrito en el compositor.
+  const commandMatches = useMemo(() => {
+    if (commandListClosed) return [];
+    return matchCommands(commands, draft).slice(0, 8);
+  }, [commands, draft, commandListClosed]);
+  const activeCommandIndex =
+    commandMatches.length === 0 ? -1 : Math.min(commandIndex, commandMatches.length - 1);
+
+  const chooseCommand = (command: SpaceCommand) => {
+    setDraft(`/${command.name} `);
+    setCommandListClosed(true);
+    setCommandIndex(0);
+    inputRef.current?.focus();
+  };
+
   const onInputKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (commandMatches.length > 0 && activeCommandIndex >= 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setCommandIndex((activeCommandIndex + 1) % commandMatches.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setCommandIndex(
+          (activeCommandIndex - 1 + commandMatches.length) % commandMatches.length,
+        );
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        chooseCommand(commandMatches[activeCommandIndex]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setCommandListClosed(true);
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submit();
@@ -652,7 +720,43 @@ export function MessageList({
       )}
 
       {/* Composer */}
-      <div className="px-2 sm:px-4 pb-3 sm:pb-4 pt-1">
+      <div className="relative px-2 sm:px-4 pb-3 sm:pb-4 pt-1">
+        {commandMatches.length > 0 && (
+          <div
+            id="command-suggestions"
+            role="listbox"
+            aria-label="Comandos disponibles"
+            className="absolute left-2 right-2 sm:left-4 sm:right-4 bottom-full mb-1 z-30 max-h-72 overflow-y-auto scrollbar-thin rounded-xl border border-white/10 bg-(--app-bg-2) shadow-xl"
+          >
+            {commandMatches.map((command, index) => {
+              const active = index === activeCommandIndex;
+              return (
+                <button
+                  key={command.id}
+                  id={`command-option-${command.name}`}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setCommandIndex(index)}
+                  onClick={() => chooseCommand(command)}
+                  className={`w-full text-left px-3 py-2 flex items-baseline gap-2 transition-colors ${
+                    active ? 'bg-[#7C3AED]/25' : 'hover:bg-(--app-bg-3)'
+                  }`}
+                >
+                  <code className="text-sm font-mono font-semibold text-[#B794F6] flex-shrink-0">
+                    /{command.name}
+                  </code>
+                  {command.description && (
+                    <span className="text-xs text-(--app-text)/60 truncate">
+                      {command.description}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="bg-(--app-bg-2) rounded-xl border border-white/10 px-2 sm:px-3 py-2 focus-within:border-[#7C3AED]/50 transition-colors">
           {replyTarget && (
             <div className="flex items-center gap-2 mb-2 pl-1 pr-1 py-1 rounded-md bg-(--app-bg-1) border border-white/10">
@@ -738,11 +842,21 @@ export function MessageList({
               value={draft}
               onChange={(e) => {
                 setDraft(e.target.value);
+                setCommandIndex(0);
+                setCommandListClosed(false);
                 if (isChannel) notifyTyping(conversationId, myName);
                 else if (e.target.value.trim() === '') notifyTypingStopped(conversationId, myName);
               }}
               onKeyDown={onInputKeyDown}
               rows={1}
+              aria-autocomplete="list"
+              aria-expanded={commandMatches.length > 0}
+              aria-controls={commandMatches.length > 0 ? 'command-suggestions' : undefined}
+              aria-activedescendant={
+                activeCommandIndex >= 0
+                  ? `command-option-${commandMatches[activeCommandIndex].name}`
+                  : undefined
+              }
               placeholder={`Enviar mensaje a ${isChannel ? `#${title}` : title}`}
               className="flex-1 min-w-0 bg-transparent text-(--app-text) placeholder:text-(--app-text)/50 focus:outline-none resize-none max-h-32 py-2 text-sm"
             />

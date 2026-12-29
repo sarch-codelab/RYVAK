@@ -271,6 +271,7 @@ export function ChannelView({
         )}
         <MessageList
           conversationId={conversationId}
+          spaceId={serverId}
           messages={messages}
           users={users}
           me={profile}

@@ -304,7 +304,13 @@ export async function createBotCommand(
     .from('nx_bot_commands')
     .insert({ bot_id: botId, name: cleanName, description: cleanDescription })
     .select('id, bot_id, name, description, created_at');
-  if (error) return fail(messageOf(error));
+  if (error) {
+    const code = (error as { code?: string }).code;
+    if (code === '23505') {
+      return fail(`Ya existe un comando /${cleanName} en este bot. Elige otro nombre.`);
+    }
+    return fail(messageOf(error));
+  }
 
   const rows = asArray<{
     id: string;
