@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Seguridad
+    url: https://github.com/sarch-codelab/RYVAK/security/policy
+    about: Reporta vulnerabilidades en privado, no en un issue público.

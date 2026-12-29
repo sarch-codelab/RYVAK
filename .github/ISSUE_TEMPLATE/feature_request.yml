@@ -1,0 +1,32 @@
+name: Proponer una mejora
+description: Una idea para RYVAK.
+title: "[Idea] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qué problema resuelve
+      description: Describe la situación actual y a quién le pasa.
+    validations:
+      required: true
+  - type: textarea
+    id: propuesta
+    attributes:
+      label: Tu propuesta
+      description: Cómo te imaginas la solución.
+    validations:
+      required: true
+  - type: textarea
+    id: alternativa
+    attributes:
+      label: Alternativas que has pensado
+  - type: checkboxes
+    id: alcance
+    attributes:
+      label: Alcance
+      options:
+        - label: Es para el chat o las comunidades
+        - label: Es para la capa gamer (LFG, torneos, voz, perfil)
+        - label: Es para RYVAK Developer (bots, API, webhooks, comandos)
+        - label: Es de rendimiento, seguridad o accesibilidad

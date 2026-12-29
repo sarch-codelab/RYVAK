@@ -1,9 +1,38 @@
 {
-  "name": "interfaz-premium-estilo-discord",
-  "private": true,
+  "name": "ryvak",
   "version": "1.0.0",
+  "description": "RYVAK — chat de comunidades para gamers con voz WebRTC, búsqueda de squad, torneos y bots con API, webhooks y comandos de barra. React + TypeScript + Supabase.",
+  "license": "MIT",
+  "author": "InfiniHon",
+  "homepage": "https://ryvak-app.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sarch-codelab/RYVAK.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sarch-codelab/RYVAK/issues"
+  },
+  "keywords": [
+    "ryvak",
+    "chat",
+    "chat-para-gamers",
+    "discord-alternative",
+    "gaming",
+    "communities",
+    "voice",
+    "webrtc",
+    "lfg",
+    "tournaments",
+    "bots",
+    "webhooks",
+    "slash-commands",
+    "supabase",
+    "react",
+    "typescript",
+    "vite",
+    "pwa"
+  ],
   "type": "module",
-  "description": "Interfaz premium estilo Discord — demo funcional con persistencia local, mensajes, reacciones, temas y reproductor",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/postbuild-landing.mjs",
