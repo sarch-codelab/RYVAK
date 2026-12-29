@@ -106,9 +106,23 @@ export function permissionLabel(permission: string): string {
   return PERMISSION_LABELS[permission] ?? permission;
 }
 
+export interface BotCommand {
+  id: string;
+  botId: string;
+  name: string;
+  description: string;
+  createdAt: string;
+}
+
+export const MAX_COMMANDS_PER_BOT = 25;
+
+/** Nombre de comando válido: minúsculas, números, guion y guion bajo (1 a 32). */
+export const COMMAND_NAME_PATTERN = /^[a-z0-9_-]{1,32}$/;
+
 export const WEBHOOK_EVENTS: { value: string; label: string; hint: string }[] = [
   { value: 'message.created', label: 'Mensaje nuevo', hint: 'Alguien escribe en un canal del servidor' },
   { value: 'message.deleted', label: 'Mensaje borrado', hint: 'Se borra un mensaje en un canal del servidor' },
+  { value: 'command.invoked', label: 'Comando usado', hint: 'Alguien escribe /comando en un canal del servidor' },
 ];
 
 export function webhookEventLabel(event: string): string {
@@ -239,6 +253,88 @@ export async function listBotAudit(
 }
 
 export const MAX_WEBHOOKS_PER_BOT = MAX_WEBHOOKS;
+
+/** Comandos de barra registrados por el bot. La RLS solo deja ver los tuyos. */
+export async function listBotCommands(botId: string): Promise<DeveloperResult<BotCommand[]>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  if (!botId) return fail('Bot no válido');
+  const { data, error } = await client
+    .from('nx_bot_commands')
+    .select('id, bot_id, name, description, created_at')
+    .eq('bot_id', botId)
+    .order('name', { ascending: true });
+  if (error) return fail(messageOf(error));
+  return ok(
+    asArray<{
+      id: string;
+      bot_id: string;
+      name: string;
+      description: string;
+      created_at: string;
+    }>(data).map((row) => ({
+      id: row.id,
+      botId: row.bot_id,
+      name: row.name,
+      description: row.description ?? '',
+      createdAt: row.created_at,
+    })),
+  );
+}
+
+/** Registra un comando `/nombre`. */
+export async function createBotCommand(
+  botId: string,
+  name: string,
+  description: string,
+): Promise<DeveloperResult<BotCommand>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  if (!botId) return fail('Bot no válido');
+  const cleanName = name.trim().toLowerCase().replace(/^\//, '');
+  if (!COMMAND_NAME_PATTERN.test(cleanName)) {
+    return fail('El nombre debe tener de 1 a 32 caracteres: letras minúsculas, números, - o _');
+  }
+  const cleanDescription = description.trim();
+  if (cleanDescription.length > 100) {
+    return fail('La descripción no puede pasar de 100 caracteres');
+  }
+
+  const { data, error } = await client
+    .from('nx_bot_commands')
+    .insert({ bot_id: botId, name: cleanName, description: cleanDescription })
+    .select('id, bot_id, name, description, created_at');
+  if (error) return fail(messageOf(error));
+
+  const rows = asArray<{
+    id: string;
+    bot_id: string;
+    name: string;
+    description: string;
+    created_at: string;
+  }>(data);
+  if (rows.length === 0) return fail('No se pudo guardar el comando');
+  const row = rows[0];
+  return ok({
+    id: row.id,
+    botId: row.bot_id,
+    name: row.name,
+    description: row.description ?? '',
+    createdAt: row.created_at,
+  });
+}
+
+/** Borra un comando. La RLS solo deja borrar los de tus apps. */
+export async function deleteBotCommand(id: string): Promise<DeveloperResult<{ id: string }>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  if (!id) return fail('Comando no válido');
+  const { data, error } = await client.from('nx_bot_commands').delete().eq('id', id).select('id');
+  if (error) return fail(messageOf(error));
+  const rows = asArray<{ id: string }>(data);
+  if (rows.length === 0) return fail('No se pudo borrar el comando');
+  return ok({ id: rows[0].id });
+}
 
 /** Lista las apps del usuario con su bot y los servidores donde está instalado. */
 export async function listBotApps(): Promise<DeveloperResult<BotApp[]>> {

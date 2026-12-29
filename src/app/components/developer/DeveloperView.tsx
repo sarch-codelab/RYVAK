@@ -13,22 +13,27 @@ import {
   RefreshCw,
   Server,
   ShieldCheck,
+  Terminal,
   Trash2,
   TriangleAlert,
   Webhook,
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import {
+  MAX_COMMANDS_PER_BOT,
   MAX_WEBHOOKS_PER_BOT,
   WEBHOOK_EVENTS,
   createBotApp,
+  createBotCommand,
   createBotWebhook,
+  deleteBotCommand,
   deleteBotWebhook,
   getBotTokenInfo,
   installBotOnSpace,
   listAdminSpaces,
   listBotApps,
   listBotAudit,
+  listBotCommands,
   listBotWebhooks,
   permissionLabel,
   regenerateBotToken,
@@ -40,6 +45,7 @@ import {
   type AdminSpace,
   type BotApp,
   type BotAuditEntry,
+  type BotCommand,
   type BotWebhook,
   type CreatedBot,
 } from '../../lib/developer';
@@ -118,7 +124,7 @@ export function DeveloperView() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'general' | 'bot' | 'events'>('general');
+  const [tab, setTab] = useState<'general' | 'bot' | 'commands' | 'events'>('general');
 
   const [createOpen, setCreateOpen] = useState(false);
   const [appName, setAppName] = useState('');
@@ -164,6 +170,17 @@ export function DeveloperView() {
   const [webhookError, setWebhookError] = useState<string | null>(null);
   const [webhookNotice, setWebhookNotice] = useState<string | null>(null);
   const [deletingWebhookId, setDeletingWebhookId] = useState<string | null>(null);
+
+  const [commands, setCommands] = useState<BotCommand[]>([]);
+  const [commandsLoading, setCommandsLoading] = useState(false);
+  const [commandsError, setCommandsError] = useState<string | null>(null);
+  const [commandsTick, setCommandsTick] = useState(0);
+  const [commandName, setCommandName] = useState('');
+  const [commandDescription, setCommandDescription] = useState('');
+  const [creatingCommand, setCreatingCommand] = useState(false);
+  const [commandError, setCommandError] = useState<string | null>(null);
+  const [commandNotice, setCommandNotice] = useState<string | null>(null);
+  const [deletingCommandId, setDeletingCommandId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -237,11 +254,30 @@ export function DeveloperView() {
     };
   }, [selectedBotId]);
 
-  // Los avisos de webhooks no se mezclan entre apps.
+  // Los avisos de comandos y webhooks no se mezclan entre apps.
   useEffect(() => {
     setWebhookError(null);
     setWebhookNotice(null);
+    setCommandError(null);
+    setCommandNotice(null);
   }, [selectedAppId]);
+
+  // Los comandos se cargan al abrir la pestaña Comandos.
+  useEffect(() => {
+    if (tab !== 'commands' || !selectedBotId) return;
+    let cancelled = false;
+    setCommandsLoading(true);
+    setCommandsError(null);
+    void listBotCommands(selectedBotId).then((result) => {
+      if (cancelled) return;
+      if (result.ok) setCommands(result.data);
+      else setCommandsError(result.error);
+      setCommandsLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, selectedBotId, commandsTick]);
 
   // Webhooks y actividad se cargan al abrir la pestaña Eventos.
   useEffect(() => {
@@ -526,6 +562,48 @@ export function DeveloperView() {
     setWebhookNotice('Webhook borrado.');
   };
 
+  const handleCreateCommand = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const bot = selected?.bot;
+    if (!bot) return;
+    setCreatingCommand(true);
+    setCommandError(null);
+    setCommandNotice(null);
+    const result = await createBotCommand(bot.id, commandName, commandDescription);
+    setCreatingCommand(false);
+    if (!result.ok) {
+      setCommandError(result.error);
+      return;
+    }
+    setCommandName('');
+    setCommandDescription('');
+    setCommandNotice(`Comando /${result.data.name} añadido.`);
+    setCommands((prev) =>
+      [
+        ...prev.filter(
+          (cmd) => cmd.id !== result.data.id && cmd.name !== result.data.name,
+        ),
+        result.data,
+      ].sort((a, b) => a.name.localeCompare(b.name)),
+    );
+    setCommandsTick((tick) => tick + 1);
+  };
+
+  const handleDeleteCommand = async (id: string, name: string) => {
+    if (!window.confirm(`¿Borrar el comando /${name}?`)) return;
+    setDeletingCommandId(id);
+    setCommandError(null);
+    setCommandNotice(null);
+    const result = await deleteBotCommand(id);
+    setDeletingCommandId(null);
+    if (!result.ok) {
+      setCommandError(result.error);
+      return;
+    }
+    setCommands((prev) => prev.filter((cmd) => cmd.id !== id));
+    setCommandNotice(`Comando /${name} borrado.`);
+  };
+
   const selectedFreshToken =
     freshToken && selected && freshToken.appId === selected.id ? freshToken : null;
 
@@ -680,7 +758,7 @@ export function DeveloperView() {
                       aria-label="Secciones de la aplicación"
                       className="flex gap-1 px-3 border-t border-white/10"
                     >
-                      {(['general', 'bot', 'events'] as const).map((item) => {
+                      {(['general', 'bot', 'commands', 'events'] as const).map((item) => {
                         const active = tab === item;
                         return (
                           <button
@@ -696,7 +774,13 @@ export function DeveloperView() {
                                 : 'border-transparent text-(--app-text)/55 hover:text-(--app-text)'
                             }`}
                           >
-                            {item === 'general' ? 'General' : item === 'bot' ? 'Bot' : 'Eventos'}
+                            {item === 'general'
+                              ? 'General'
+                              : item === 'bot'
+                                ? 'Bot'
+                                : item === 'commands'
+                                  ? 'Comandos'
+                                  : 'Eventos'}
                           </button>
                         );
                       })}
@@ -1154,6 +1238,176 @@ export function DeveloperView() {
                           )}
                         </div>
                       </div>
+                    </div>
+                  )}
+
+                  {tab === 'commands' && (
+                    <div
+                      id="developer-panel-commands"
+                      role="tabpanel"
+                      aria-label="Comandos"
+                      className="rounded-2xl bg-(--app-bg-2) border border-white/10 p-4 space-y-4"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <Terminal className="w-4 h-4 text-[#F5B324]" aria-hidden />
+                          <h3 className="text-sm font-bold text-(--app-text)">
+                            Comandos de barra
+                          </h3>
+                        </div>
+                        <p className="mt-2 text-xs text-(--app-text)/60 leading-relaxed">
+                          Cuando alguien escribe{' '}
+                          <code className="font-mono text-(--app-text)/80">
+                            /nombre argumentos
+                          </code>{' '}
+                          en un canal del servidor, RYVAK guarda el mensaje y avisa a los webhooks
+                          del bot suscritos a «Comando usado» con el comando, los argumentos y
+                          quién lo usó.
+                        </p>
+                      </div>
+
+                      {commandError && (
+                        <p
+                          role="alert"
+                          className="rounded-xl border border-[#F04452]/30 bg-[#F04452]/10 px-3 py-2.5 text-xs text-[#F04452] leading-relaxed"
+                        >
+                          {commandError}
+                        </p>
+                      )}
+                      {commandNotice && (
+                        <p
+                          role="status"
+                          className="rounded-xl border border-[#A3F51E]/30 bg-[#A3F51E]/10 px-3 py-2.5 text-xs text-[#A3F51E] leading-relaxed"
+                        >
+                          {commandNotice}
+                        </p>
+                      )}
+
+                      {commandsLoading && commands.length === 0 ? (
+                        <div className="flex items-center gap-2 text-xs text-(--app-text)/60">
+                          <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+                          Cargando comandos…
+                        </div>
+                      ) : commands.length === 0 ? (
+                        <p className="rounded-xl bg-(--app-bg-1) border border-white/10 px-3 py-2.5 text-xs text-(--app-text)/55">
+                          Todavía no hay comandos.
+                        </p>
+                      ) : (
+                        <ul className="space-y-2">
+                          {commands.map((cmd) => (
+                            <li
+                              key={cmd.id}
+                              className="flex items-center gap-2.5 rounded-xl bg-(--app-bg-1) border border-white/10 px-3 py-2.5 min-w-0"
+                            >
+                              <code className="text-sm font-mono font-semibold text-[#F5B324] flex-shrink-0">
+                                /{cmd.name}
+                              </code>
+                              <span className="min-w-0 flex-1 text-xs text-(--app-text)/70 break-words">
+                                {cmd.description || 'Sin descripción'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteCommand(cmd.id, cmd.name)}
+                                disabled={deletingCommandId === cmd.id}
+                                aria-label={`Borrar comando /${cmd.name}`}
+                                className="h-8 px-2 rounded-lg bg-[#F04452]/15 text-[#ff8a8d] hover:bg-[#F04452]/25 text-[11px] font-semibold flex items-center gap-1 flex-shrink-0 disabled:opacity-50 transition-colors"
+                              >
+                                {deletingCommandId === cmd.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
+                                ) : (
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden />
+                                )}
+                                Borrar
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {commandsError && (
+                        <p
+                          role="alert"
+                          className="rounded-xl border border-[#F04452]/30 bg-[#F04452]/10 px-3 py-2.5 text-xs text-[#F04452] leading-relaxed"
+                        >
+                          {commandsError}
+                        </p>
+                      )}
+
+                      {selected.bot && commands.length < MAX_COMMANDS_PER_BOT && (
+                        <form
+                          onSubmit={(event) => void handleCreateCommand(event)}
+                          className="space-y-2 border-t border-white/10 pt-3"
+                        >
+                          <div className="flex flex-col sm:flex-row gap-2 items-start">
+                            <div className="sm:w-44 flex-shrink-0">
+                              <label
+                                htmlFor="developer-command-name"
+                                className="block text-xs font-semibold text-(--app-text)/75 mb-1.5"
+                              >
+                                Nombre
+                              </label>
+                              <div className="flex items-center gap-1">
+                                <span className="text-sm font-mono text-(--app-text)/50" aria-hidden>
+                                  /
+                                </span>
+                                <input
+                                  id="developer-command-name"
+                                  type="text"
+                                  value={commandName}
+                                  onChange={(event) => {
+                                    setCommandName(event.target.value);
+                                    setCommandError(null);
+                                    setCommandNotice(null);
+                                  }}
+                                  maxLength={32}
+                                  required
+                                  placeholder="sorteo"
+                                  autoComplete="off"
+                                  className="w-full h-10 px-3 rounded-xl bg-(--app-bg-1) border border-white/10 text-sm text-(--app-text) placeholder:text-(--app-text)/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B324]"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex-1 min-w-0 w-full">
+                              <label
+                                htmlFor="developer-command-description"
+                                className="block text-xs font-semibold text-(--app-text)/75 mb-1.5"
+                              >
+                                Descripción{' '}
+                                <span className="text-(--app-text)/40 font-normal">(opcional)</span>
+                              </label>
+                              <input
+                                id="developer-command-description"
+                                type="text"
+                                value={commandDescription}
+                                onChange={(event) => {
+                                  setCommandDescription(event.target.value);
+                                  setCommandError(null);
+                                  setCommandNotice(null);
+                                }}
+                                maxLength={100}
+                                placeholder="Elige a un ganador"
+                                autoComplete="off"
+                                className="w-full h-10 px-3 rounded-xl bg-(--app-bg-1) border border-white/10 text-sm text-(--app-text) placeholder:text-(--app-text)/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B324]"
+                              />
+                            </div>
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={creatingCommand}
+                            className="h-10 px-4 rounded-xl bg-[#A3F51E] text-[#0A0A0B] text-sm font-bold hover:bg-[#8FD916] disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            {creatingCommand && (
+                              <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+                            )}
+                            Añadir comando
+                          </button>
+                        </form>
+                      )}
+                      {selected.bot && commands.length >= MAX_COMMANDS_PER_BOT && (
+                        <p className="text-[11px] text-(--app-text)/45">
+                          Llegaste al máximo de {MAX_COMMANDS_PER_BOT} comandos por bot.
+                        </p>
+                      )}
                     </div>
                   )}
 

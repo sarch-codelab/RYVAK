@@ -2420,7 +2420,7 @@ create table if not exists public.nx_bot_webhooks (
   url        text not null check (url ~ '^https://' and char_length(url) <= 500),
   secret     text not null default encode(extensions.gen_random_bytes(24), 'hex'),
   events     text[] not null default array['message.created']
-    check (cardinality(events) > 0 and events <@ array['message.created', 'message.deleted']),
+    check (cardinality(events) > 0 and events <@ array['message.created', 'message.deleted', 'command.invoked']),
   enabled    boolean not null default true,
   created_at timestamptz not null default now()
 );
@@ -2690,3 +2690,160 @@ $$;
 
 revoke all on function public.nx_bot_api(text, text, text, jsonb) from public;
 grant execute on function public.nx_bot_api(text, text, text, jsonb) to anon, authenticated;
+
+-- ===========================================================================
+-- RYVAK Developer — Fase 4: comandos de barra (/)
+-- ---------------------------------------------------------------------------
+-- Cada bot registra comandos con nombre (`/sorteo`, `/ayuda`...). Cuando una
+-- persona escribe un mensaje que empieza por `/<comando>` en un canal de un
+-- servidor donde el bot está instalado, RYVAK envía al webhook del bot el
+-- evento `command.invoked` con el comando, los argumentos y quién lo usó.
+-- El mensaje se guarda igual que cualquier otro.
+-- ===========================================================================
+
+create table if not exists public.nx_bot_commands (
+  id          uuid primary key default gen_random_uuid(),
+  bot_id      uuid not null references public.nx_bots(id) on delete cascade,
+  name        text not null check (name ~ '^[a-z0-9_-]{1,32}$'),
+  description text not null default '' check (char_length(description) <= 100),
+  created_at  timestamptz not null default now(),
+  unique (bot_id, name)
+);
+
+create index if not exists nx_bot_commands_bot_idx on public.nx_bot_commands (bot_id);
+
+alter table public.nx_bot_commands enable row level security;
+revoke all on public.nx_bot_commands from anon;
+grant select, insert, update, delete on public.nx_bot_commands to authenticated;
+
+drop policy if exists nx_bot_commands_owner on public.nx_bot_commands;
+create policy nx_bot_commands_owner on public.nx_bot_commands
+  for all to authenticated
+  using (exists (
+    select 1 from public.nx_bots b
+    join public.nx_bot_apps a on a.id = b.app_id
+    where b.id = nx_bot_commands.bot_id and a.owner_id = auth.uid()
+  ))
+  with check (exists (
+    select 1 from public.nx_bots b
+    join public.nx_bot_apps a on a.id = b.app_id
+    where b.id = nx_bot_commands.bot_id and a.owner_id = auth.uid()
+  ));
+
+-- Los miembros del servidor pueden leer los comandos de los bots instalados
+-- (para mostrarlos al escribir «/»).
+drop policy if exists nx_bot_commands_member_read on public.nx_bot_commands;
+create policy nx_bot_commands_member_read on public.nx_bot_commands
+  for select to authenticated
+  using (exists (
+    select 1 from public.nx_bot_installations i
+    join public.nx_bots b on b.id = i.bot_id and b.enabled = true
+    join public.nx_members m on m.space_id = i.space_id and m.user_id = auth.uid()
+    where i.bot_id = nx_bot_commands.bot_id
+  ));
+
+-- Cada bot puede tener hasta 25 comandos. El nombre se guarda en minúsculas.
+create or replace function public.nx_bot_commands_before_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if (select count(*) from public.nx_bot_commands where bot_id = new.bot_id) >= 25 then
+    raise exception using errcode = 'PT400', message = 'Cada bot puede tener hasta 25 comandos';
+  end if;
+  new.name := lower(trim(new.name));
+  new.description := trim(coalesce(new.description, ''));
+  return new;
+end;
+$$;
+
+drop trigger if exists nx_bot_commands_before_insert on public.nx_bot_commands;
+create trigger nx_bot_commands_before_insert
+  before insert on public.nx_bot_commands
+  for each row execute function public.nx_bot_commands_before_insert();
+
+-- Avisa a los webhooks suscritos a command.invoked cuando alguien escribe
+-- /comando. Los mensajes de bots no cuentan.
+create or replace function public.nx_bot_command_invoke()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_name text;
+  v_args text;
+  v_space uuid;
+  v_channel_name text;
+  v_invoker_name text;
+  rec record;
+begin
+  v_name := lower((regexp_match(new.content, '^/([A-Za-z0-9_-]{1,32})(?:\s|$)'))[1]);
+  if v_name is null then
+    return null;
+  end if;
+
+  if exists (select 1 from public.nx_bots b where b.user_id = new.author_id) then
+    return null;
+  end if;
+
+  select c.space_id, c.name into v_space, v_channel_name
+  from public.nx_channels c
+  where c.id::text = new.conversation_id;
+  if v_space is null then
+    return null;
+  end if;
+
+  -- Argumentos: lo que va después de «/nombre ».
+  v_args := trim(substring(new.content from char_length(v_name) + 3));
+  select p.display_name into v_invoker_name
+  from public.nx_profiles p where p.id = new.author_id;
+
+  for rec in
+    select w.id, w.bot_id, w.url, w.secret,
+           c.id as command_id, c.name as command_name, c.description as command_description
+    from public.nx_bot_commands c
+    join public.nx_bots b on b.id = c.bot_id and b.enabled = true
+    join public.nx_bot_installations i on i.bot_id = c.bot_id and i.space_id = v_space
+    join public.nx_bot_webhooks w on w.bot_id = c.bot_id and w.enabled
+    where c.name = v_name and 'command.invoked' = any(w.events)
+  loop
+    perform public.nx_bot_send_webhook(
+      rec.id,
+      rec.bot_id,
+      rec.url,
+      rec.secret,
+      'command.invoked',
+      jsonb_build_object(
+        'space_id', v_space,
+        'channel', jsonb_build_object('id', new.conversation_id, 'name', v_channel_name),
+        'invoker', jsonb_build_object(
+          'id', new.author_id,
+          'name', coalesce(v_invoker_name, new.author_name)
+        ),
+        'command', jsonb_build_object(
+          'id', rec.command_id,
+          'name', rec.command_name,
+          'description', rec.command_description
+        ),
+        'args', v_args,
+        'message', jsonb_build_object(
+          'id', new.id,
+          'channel_id', new.conversation_id,
+          'content', new.content,
+          'created_at', new.created_at
+        )
+      )
+    );
+  end loop;
+
+  return null;
+end;
+$$;
+
+drop trigger if exists nx_bot_messages_commands on public.nx_messages;
+create trigger nx_bot_messages_commands
+  after insert on public.nx_messages
+  for each row execute function public.nx_bot_command_invoke();

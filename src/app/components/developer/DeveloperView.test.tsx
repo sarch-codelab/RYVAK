@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   listBotAudit: vi.fn(),
   createBotWebhook: vi.fn(),
   deleteBotWebhook: vi.fn(),
+  listBotCommands: vi.fn(),
+  createBotCommand: vi.fn(),
+  deleteBotCommand: vi.fn(),
 }));
 
 vi.mock('../../lib/developer', async (importOriginal) => {
@@ -36,6 +39,9 @@ vi.mock('../../lib/developer', async (importOriginal) => {
     listBotAudit: mocks.listBotAudit,
     createBotWebhook: mocks.createBotWebhook,
     deleteBotWebhook: mocks.deleteBotWebhook,
+    listBotCommands: mocks.listBotCommands,
+    createBotCommand: mocks.createBotCommand,
+    deleteBotCommand: mocks.deleteBotCommand,
   };
 });
 
@@ -70,6 +76,7 @@ beforeEach(() => {
   });
   mocks.listBotWebhooks.mockResolvedValue({ ok: true, data: [] });
   mocks.listBotAudit.mockResolvedValue({ ok: true, data: [] });
+  mocks.listBotCommands.mockResolvedValue({ ok: true, data: [] });
 });
 
 afterEach(() => {
@@ -296,6 +303,53 @@ describe('panel RYVAK Developer', () => {
 
     await waitFor(() => expect(mocks.renameBot).toHaveBeenCalledWith('bot-1', 'NuevoBot'));
     expect(screen.getAllByText('NuevoBot').length).toBeGreaterThan(0);
+  });
+
+  it('registra comandos de barra, los lista y los borra', async () => {
+    const existing = {
+      id: 'cmd-1',
+      botId: 'bot-1',
+      name: 'ayuda',
+      description: 'Muestra la ayuda',
+      createdAt: '2026-12-29T12:00:00.000Z',
+    };
+    const created = {
+      id: 'cmd-2',
+      botId: 'bot-1',
+      name: 'sorteo',
+      description: 'Elige a un ganador',
+      createdAt: '2026-12-29T12:05:00.000Z',
+    };
+    mocks.listBotApps.mockResolvedValue({ ok: true, data: [existingApp] });
+    mocks.listAdminSpaces.mockResolvedValue({ ok: true, data: [adminSpace] });
+    mocks.listBotCommands
+      .mockResolvedValueOnce({ ok: true, data: [existing] })
+      .mockResolvedValueOnce({ ok: true, data: [existing, created] });
+    mocks.createBotCommand.mockResolvedValue({ ok: true, data: created });
+    mocks.deleteBotCommand.mockResolvedValue({ ok: true, data: { id: 'cmd-1' } });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<DeveloperView />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Comandos' }));
+
+    expect(await screen.findByText('/ayuda')).toBeTruthy();
+    expect(screen.getByText('Muestra la ayuda')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Sorteo' } });
+    fireEvent.change(screen.getByLabelText(/Descripción/), {
+      target: { value: 'Elige a un ganador' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir comando' }));
+
+    await waitFor(() =>
+      expect(mocks.createBotCommand).toHaveBeenCalledWith('bot-1', 'Sorteo', 'Elige a un ganador'),
+    );
+    expect(await screen.findByText('Comando /sorteo añadido.')).toBeTruthy();
+    expect(await screen.findByText('/sorteo')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar comando /ayuda' }));
+    await waitFor(() => expect(mocks.deleteBotCommand).toHaveBeenCalledWith('cmd-1'));
+    expect(await screen.findByText('Comando /ayuda borrado.')).toBeTruthy();
   });
 
   it('muestra webhooks, añade uno nuevo y lista la actividad', async () => {
