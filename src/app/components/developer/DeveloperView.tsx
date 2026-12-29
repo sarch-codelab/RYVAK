@@ -756,7 +756,7 @@ export function DeveloperView() {
                     <div
                       role="tablist"
                       aria-label="Secciones de la aplicación"
-                      className="flex gap-1 px-3 border-t border-white/10"
+                      className="flex gap-0.5 sm:gap-1 px-2 sm:px-3 border-t border-white/10 overflow-x-auto scrollbar-none"
                     >
                       {(['general', 'bot', 'commands', 'events'] as const).map((item) => {
                         const active = tab === item;
@@ -768,7 +768,7 @@ export function DeveloperView() {
                             aria-selected={active}
                             aria-controls={`developer-panel-${item}`}
                             onClick={() => setTab(item)}
-                            className={`px-3 py-2.5 text-sm font-semibold border-b-2 transition-colors ${
+                            className={`px-2 sm:px-3 py-2.5 text-[13px] sm:text-sm font-semibold border-b-2 transition-colors flex-shrink-0 whitespace-nowrap ${
                               active
                                 ? 'border-[#F5B324] text-(--app-text)'
                                 : 'border-transparent text-(--app-text)/55 hover:text-(--app-text)'
