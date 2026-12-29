@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => ({
@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   installBotOnSpace: vi.fn(),
   regenerateBotToken: vi.fn(),
   updateBotApp: vi.fn(),
+  setBotEnabled: vi.fn(),
+  renameBot: vi.fn(),
+  uninstallBotFromSpace: vi.fn(),
+  getBotTokenInfo: vi.fn(),
 }));
 
 vi.mock('../../lib/developer', async (importOriginal) => {
@@ -20,6 +24,10 @@ vi.mock('../../lib/developer', async (importOriginal) => {
     installBotOnSpace: mocks.installBotOnSpace,
     regenerateBotToken: mocks.regenerateBotToken,
     updateBotApp: mocks.updateBotApp,
+    setBotEnabled: mocks.setBotEnabled,
+    renameBot: mocks.renameBot,
+    uninstallBotFromSpace: mocks.uninstallBotFromSpace,
+    getBotTokenInfo: mocks.getBotTokenInfo,
   };
 });
 
@@ -46,6 +54,13 @@ const existingApp: BotApp = {
 };
 
 const adminSpace = { id: 'space-1', name: 'Mi servidor', icon: 'M', ownerId: 'owner-1' };
+
+beforeEach(() => {
+  mocks.getBotTokenInfo.mockResolvedValue({
+    ok: true,
+    data: { prefix: 'ryv_abc1', createdAt: '2026-12-28T20:00:00.000Z' },
+  });
+});
 
 afterEach(() => {
   cleanup();
@@ -211,6 +226,66 @@ describe('panel RYVAK Developer', () => {
     );
     expect(await screen.findByText('Ayuda en el servidor')).toBeTruthy();
     expect(screen.getAllByText('BotDev Pro').length).toBeGreaterThan(0);
+  });
+
+  it('desactiva el bot, muestra el prefijo del token y lo quita del servidor', async () => {
+    const installedApp: BotApp = {
+      ...existingApp,
+      installations: [
+        {
+          spaceId: 'space-1',
+          spaceName: 'Mi servidor',
+          spaceIcon: 'M',
+          permissions: ['read_messages', 'send_messages'],
+          createdAt: '2026-12-28T20:05:00.000Z',
+        },
+      ],
+    };
+    mocks.listBotApps
+      .mockResolvedValueOnce({ ok: true, data: [installedApp] })
+      .mockResolvedValueOnce({ ok: true, data: [existingApp] });
+    mocks.listAdminSpaces.mockResolvedValue({ ok: true, data: [adminSpace] });
+    mocks.setBotEnabled.mockResolvedValue({ ok: true, data: { botId: 'bot-1', enabled: false } });
+    mocks.uninstallBotFromSpace.mockResolvedValue({
+      ok: true,
+      data: { botId: 'bot-1', spaceId: 'space-1' },
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<DeveloperView />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Bot' }));
+
+    expect(await screen.findByText('ryv_abc1…')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Desactivar bot/ }));
+    await waitFor(() => expect(mocks.setBotEnabled).toHaveBeenCalledWith('bot-1', false));
+    expect(await screen.findByText('Bot desactivado. No podrá usar la API.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Activar bot/ })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar bot de Mi servidor' }));
+    await waitFor(() => expect(mocks.uninstallBotFromSpace).toHaveBeenCalledWith('bot-1', 'space-1'));
+    expect(await screen.findByText('Bot quitado de Mi servidor.')).toBeTruthy();
+  });
+
+  it('renombra el bot desde el diálogo de editar', async () => {
+    mocks.listBotApps.mockResolvedValue({ ok: true, data: [existingApp] });
+    mocks.listAdminSpaces.mockResolvedValue({ ok: true, data: [adminSpace] });
+    mocks.updateBotApp.mockResolvedValue({
+      ok: true,
+      data: { name: 'BotDev App', description: null },
+    });
+    mocks.renameBot.mockResolvedValue({ ok: true, data: { botId: 'bot-1', name: 'NuevoBot' } });
+
+    render(<DeveloperView />);
+    fireEvent.click(await screen.findByRole('button', { name: /Editar/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Editar aplicación' });
+    fireEvent.change(screen.getByLabelText('Nombre del bot'), {
+      target: { value: 'NuevoBot' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() => expect(mocks.renameBot).toHaveBeenCalledWith('bot-1', 'NuevoBot'));
+    expect(screen.getAllByText('NuevoBot').length).toBeGreaterThan(0);
   });
 
   it('muestra el error si el servidor rechaza la invitación', async () => {

@@ -271,6 +271,76 @@ export async function updateBotApp(
   return ok({ name: rows[0].name, description: rows[0].description });
 }
 
+/** Activa o desactiva un bot. Un bot desactivado no puede usar la API. */
+export async function setBotEnabled(
+  botId: string,
+  enabled: boolean,
+): Promise<DeveloperResult<{ botId: string; enabled: boolean }>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  if (!botId) return fail('Bot no válido');
+  const { data, error } = await client.rpc('nx_bot_set_enabled', {
+    p_bot_id: botId,
+    p_enabled: enabled,
+  });
+  if (error) return fail(messageOf(error));
+  const row = (data ?? null) as { bot_id?: string; enabled?: boolean } | null;
+  if (!row?.bot_id) return fail('El servidor no confirmó el cambio');
+  return ok({ botId: row.bot_id, enabled: Boolean(row.enabled) });
+}
+
+/** Renombra el bot (y su perfil para el chat). */
+export async function renameBot(
+  botId: string,
+  name: string,
+): Promise<DeveloperResult<{ botId: string; name: string }>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  const clean = name.trim();
+  if (clean.length < 1 || clean.length > 80) {
+    return fail('El nombre del bot debe tener entre 1 y 80 caracteres');
+  }
+  const { data, error } = await client.rpc('nx_bot_rename', {
+    p_bot_id: botId,
+    p_name: clean,
+  });
+  if (error) return fail(messageOf(error));
+  const row = (data ?? null) as { bot_id?: string; name?: string } | null;
+  if (!row?.bot_id || !row.name) return fail('El servidor no confirmó el nombre');
+  return ok({ botId: row.bot_id, name: row.name });
+}
+
+/** Quita un bot de un servidor. */
+export async function uninstallBotFromSpace(
+  botId: string,
+  spaceId: string,
+): Promise<DeveloperResult<{ botId: string; spaceId: string }>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  if (!botId || !spaceId) return fail('Elige un bot y un servidor');
+  const { data, error } = await client.rpc('nx_bot_uninstall', {
+    p_bot_id: botId,
+    p_space_id: spaceId,
+  });
+  if (error) return fail(messageOf(error));
+  const row = (data ?? null) as { bot_id?: string; space_id?: string } | null;
+  if (!row?.bot_id || !row.space_id) return fail('El servidor no confirmó la retirada');
+  return ok({ botId: row.bot_id, spaceId: row.space_id });
+}
+
+/** Prefijo y fecha del token activo, sin exponer la clave. */
+export async function getBotTokenInfo(
+  botId: string,
+): Promise<DeveloperResult<{ prefix: string | null; createdAt: string | null }>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  if (!botId) return fail('Bot no válido');
+  const { data, error } = await client.rpc('nx_bot_token_info', { p_bot_id: botId });
+  if (error) return fail(messageOf(error));
+  const row = (data ?? null) as { prefix?: string | null; created_at?: string | null } | null;
+  return ok({ prefix: row?.prefix ?? null, createdAt: row?.created_at ?? null });
+}
+
 /** Instala un bot en un servidor. El servidor comprueba que eres dueño o admin. */
 export async function installBotOnSpace(
   botId: string,

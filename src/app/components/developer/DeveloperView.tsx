@@ -8,19 +8,25 @@ import {
   Loader2,
   Pencil,
   Plus,
+  Power,
   RefreshCw,
   Server,
   ShieldCheck,
+  Trash2,
   TriangleAlert,
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import {
   createBotApp,
+  getBotTokenInfo,
   installBotOnSpace,
   listAdminSpaces,
   listBotApps,
   permissionLabel,
   regenerateBotToken,
+  renameBot,
+  setBotEnabled,
+  uninstallBotFromSpace,
   updateBotApp,
   type AdminSpace,
   type BotApp,
@@ -99,10 +105,18 @@ export function DeveloperView() {
 
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
+  const [editBotName, setEditBotName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [invitePerms, setInvitePerms] = useState<string[]>([]);
+  const [botBusy, setBotBusy] = useState(false);
+  const [botError, setBotError] = useState<string | null>(null);
+  const [botNotice, setBotNotice] = useState<string | null>(null);
+  const [removingSpaceId, setRemovingSpaceId] = useState<string | null>(null);
+  const [tokenInfo, setTokenInfo] = useState<{ prefix: string | null; createdAt: string | null } | null>(
+    null,
+  );
 
   const [freshToken, setFreshToken] = useState<CreatedBot | null>(null);
   const [regenOpen, setRegenOpen] = useState(false);
@@ -172,6 +186,21 @@ export function DeveloperView() {
   useEffect(() => {
     setInvitePerms(selectedBotPermsKey ? selectedBotPermsKey.split(',') : []);
   }, [selectedBotId, selectedBotPermsKey]);
+
+  // Prefijo del token activo: no se guarda la clave, solo los primeros caracteres.
+  useEffect(() => {
+    setTokenInfo(null);
+    setBotError(null);
+    setBotNotice(null);
+    if (!selectedBotId) return;
+    let cancelled = false;
+    void getBotTokenInfo(selectedBotId).then((result) => {
+      if (!cancelled && result.ok) setTokenInfo(result.data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedBotId]);
 
   // El selector siempre apunta a un servidor donde el bot aún no está.
   useEffect(() => {
@@ -253,6 +282,7 @@ export function DeveloperView() {
   const openEdit = () => {
     if (!selected) return;
     setEditName(selected.name);
+    setEditBotName(selected.bot?.name ?? '');
     setEditDescription(selected.description ?? '');
     setEditError(null);
     setEditOpen(true);
@@ -261,26 +291,94 @@ export function DeveloperView() {
   const handleSaveEdit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selected) return;
+    const bot = selected.bot;
+    const nextBotName = editBotName.trim();
+    if (bot && !nextBotName) {
+      setEditError('Escribe un nombre para el bot');
+      return;
+    }
     setSavingEdit(true);
     setEditError(null);
     const result = await updateBotApp(selected.id, {
       name: editName,
       description: editDescription,
     });
-    setSavingEdit(false);
     if (!result.ok) {
+      setSavingEdit(false);
       setEditError(result.error);
       return;
     }
+    let savedBotName = bot?.name ?? '';
+    if (bot && nextBotName !== bot.name) {
+      const renamed = await renameBot(bot.id, nextBotName);
+      if (!renamed.ok) {
+        setSavingEdit(false);
+        setEditError(renamed.error);
+        return;
+      }
+      savedBotName = renamed.data.name;
+    }
+    setSavingEdit(false);
     const saved = result.data;
     setApps((prev) =>
       prev.map((app) =>
         app.id === selected.id
-          ? { ...app, name: saved.name, description: saved.description, updatedAt: new Date().toISOString() }
+          ? {
+              ...app,
+              name: saved.name,
+              description: saved.description,
+              updatedAt: new Date().toISOString(),
+              bot: app.bot ? { ...app.bot, name: savedBotName } : app.bot,
+            }
           : app,
       ),
     );
     setEditOpen(false);
+  };
+
+  const handleToggleBot = async () => {
+    const bot = selected?.bot;
+    if (!bot) return;
+    setBotBusy(true);
+    setBotError(null);
+    setBotNotice(null);
+    const result = await setBotEnabled(bot.id, !bot.enabled);
+    setBotBusy(false);
+    if (!result.ok) {
+      setBotError(result.error);
+      return;
+    }
+    const enabled = result.data.enabled;
+    setApps((prev) =>
+      prev.map((app) =>
+        app.id === selected?.id && app.bot
+          ? { ...app, bot: { ...app.bot, enabled } }
+          : app,
+      ),
+    );
+    setBotNotice(enabled ? 'Bot activado.' : 'Bot desactivado. No podrá usar la API.');
+  };
+
+  const handleRemoveInstallation = async (spaceId: string, spaceName: string) => {
+    const bot = selected?.bot;
+    if (!bot) return;
+    if (!window.confirm(`¿Quitar ${bot.name} de ${spaceName}?`)) return;
+    setRemovingSpaceId(spaceId);
+    setInviteError(null);
+    setInviteOk(null);
+    const result = await uninstallBotFromSpace(bot.id, spaceId);
+    setRemovingSpaceId(null);
+    if (!result.ok) {
+      setInviteError(result.error);
+      return;
+    }
+    setInviteOk(`Bot quitado de ${spaceName}.`);
+    const reloaded = await listBotApps();
+    if (reloaded.ok) {
+      setApps(reloaded.data);
+    } else {
+      setInviteError(`El bot se quitó, pero no se pudo refrescar la lista: ${reloaded.error}`);
+    }
   };
 
   const handleInstall = async () => {
@@ -680,6 +778,37 @@ export function DeveloperView() {
                             </span>
                           ))}
                         </div>
+                        {selected.bot && (
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleBot()}
+                              disabled={botBusy}
+                              className={`h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
+                                selected.bot.enabled
+                                  ? 'bg-[#F04452]/15 text-[#ff8a8d] hover:bg-[#F04452]/25'
+                                  : 'bg-[#A3F51E]/15 text-[#A3F51E] hover:bg-[#A3F51E]/25'
+                              }`}
+                            >
+                              {botBusy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
+                              ) : (
+                                <Power className="w-3.5 h-3.5" aria-hidden />
+                              )}
+                              {selected.bot.enabled ? 'Desactivar bot' : 'Activar bot'}
+                            </button>
+                            {botError && (
+                              <span role="alert" className="text-xs text-[#F04452]">
+                                {botError}
+                              </span>
+                            )}
+                            {botNotice && (
+                              <span role="status" className="text-xs text-[#A3F51E]">
+                                {botNotice}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {/* Token */}
@@ -726,10 +855,26 @@ export function DeveloperView() {
                             </div>
                           </>
                         ) : (
-                          <p className="mt-2 text-xs text-(--app-text)/60 leading-relaxed">
-                            El token solo se muestra una vez. Si lo perdiste, regenera uno nuevo:
-                            el token anterior dejará de funcionar.
-                          </p>
+                          <>
+                            <p className="mt-2 text-xs text-(--app-text)/60 leading-relaxed">
+                              El token solo se muestra una vez. Si lo perdiste, regenera uno nuevo:
+                              el token anterior dejará de funcionar.
+                            </p>
+                            {tokenInfo?.prefix && (
+                              <p className="mt-2 text-xs text-(--app-text)/65">
+                                Token activo:{' '}
+                                <code className="font-mono text-(--app-text)/85">
+                                  {tokenInfo.prefix}…
+                                </code>
+                                {tokenInfo.createdAt && (
+                                  <span className="text-(--app-text)/45">
+                                    {' '}
+                                    · desde el {formatDate(tokenInfo.createdAt)}
+                                  </span>
+                                )}
+                              </p>
+                            )}
+                          </>
                         )}
                         {regenError && (
                           <p
@@ -890,6 +1035,22 @@ export function DeveloperView() {
                                   <span className="px-2 py-0.5 rounded-md bg-[#A3F51E]/15 text-[#A3F51E] text-[10px] font-bold flex-shrink-0">
                                     Instalado
                                   </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleRemoveInstallation(inst.spaceId, inst.spaceName)
+                                    }
+                                    disabled={removingSpaceId === inst.spaceId}
+                                    aria-label={`Quitar bot de ${inst.spaceName}`}
+                                    className="h-8 px-2 rounded-lg bg-[#F04452]/15 text-[#ff8a8d] hover:bg-[#F04452]/25 text-[11px] font-semibold flex items-center gap-1 flex-shrink-0 disabled:opacity-50 transition-colors"
+                                  >
+                                    {removingSpaceId === inst.spaceId ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
+                                    ) : (
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden />
+                                    )}
+                                    Quitar
+                                  </button>
                                 </li>
                               ))}
                             </ul>
@@ -952,6 +1113,26 @@ export function DeveloperView() {
               className="w-full h-10 px-3 rounded-xl bg-(--app-bg-2) border border-white/10 text-sm text-(--app-text) placeholder:text-(--app-text)/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B324]"
             />
           </div>
+          {selected?.bot && (
+            <div>
+              <label
+                htmlFor="developer-edit-bot-name"
+                className="block text-xs font-semibold text-(--app-text)/75 mb-1.5"
+              >
+                Nombre del bot
+              </label>
+              <input
+                id="developer-edit-bot-name"
+                type="text"
+                value={editBotName}
+                onChange={(event) => setEditBotName(event.target.value)}
+                maxLength={80}
+                required
+                autoComplete="off"
+                className="w-full h-10 px-3 rounded-xl bg-(--app-bg-2) border border-white/10 text-sm text-(--app-text) placeholder:text-(--app-text)/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B324]"
+              />
+            </div>
+          )}
           <div>
             <label
               htmlFor="developer-edit-description"

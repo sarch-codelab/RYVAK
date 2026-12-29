@@ -366,6 +366,7 @@ declare
   v_content text;
   v_emoji text;
   v_msg public.nx_messages%rowtype;
+  v_count int;
 begin
   if p_token is null or p_token = '' then
     raise exception using errcode = 'PT401', message = 'Falta el token del bot';
@@ -382,6 +383,16 @@ begin
   end if;
   if not v_bot.enabled then
     raise exception using errcode = 'PT403', message = 'El bot está desactivado';
+  end if;
+
+  -- Límite de uso: 120 llamadas por minuto y por bot.
+  insert into public.nx_bot_usage (bot_id, window_start, count)
+  values (v_bot.id, date_trunc('minute', now()), 1)
+  on conflict (bot_id, window_start)
+  do update set count = public.nx_bot_usage.count + 1
+  returning count into v_count;
+  if v_count > 120 then
+    raise exception using errcode = 'PT429', message = 'Demasiadas solicitudes: espera un minuto';
   end if;
 
   update public.nx_bots set last_used_at = now() where id = v_bot.id;
@@ -629,3 +640,189 @@ grant execute on function public.nx_bot_install(uuid, uuid, text[]) to authentic
 
 revoke all on function public.nx_bot_api(text, text, text, jsonb) from public;
 grant execute on function public.nx_bot_api(text, text, text, jsonb) to anon, authenticated;
+
+-- ===========================================================================
+-- RYVAK Developer — Fase 3: uso limitado, activar, renombrar y quitar bots
+-- ---------------------------------------------------------------------------
+
+-- Contador por bot y por minuto para frenar abusos de la API.
+create table if not exists public.nx_bot_usage (
+  bot_id       uuid not null references public.nx_bots(id) on delete cascade,
+  window_start timestamptz not null,
+  count        int not null default 0,
+  primary key (bot_id, window_start)
+);
+
+alter table public.nx_bot_usage enable row level security;
+revoke all on public.nx_bot_usage from anon, authenticated;
+
+-- Activar o desactivar un bot. Un bot desactivado no puede usar la API ni
+-- invitarse de nuevo.
+create or replace function public.nx_bot_set_enabled(
+  p_bot_id uuid,
+  p_enabled boolean
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_bot public.nx_bots%rowtype;
+begin
+  if v_uid is null then
+    raise exception using errcode = 'PT401', message = 'Inicia sesión para cambiar el bot';
+  end if;
+  select b.* into v_bot
+  from public.nx_bots b
+  join public.nx_bot_apps a on a.id = b.app_id
+  where b.id = p_bot_id and a.owner_id = v_uid;
+  if not found then
+    raise exception using errcode = 'PT404', message = 'Bot no encontrado';
+  end if;
+  update public.nx_bots set enabled = coalesce(p_enabled, true) where id = v_bot.id;
+  return jsonb_build_object('bot_id', v_bot.id, 'enabled', coalesce(p_enabled, true));
+end;
+$$;
+
+-- Renombrar el bot. También actualiza su perfil para que el chat y la lista
+-- de miembros muestren el nombre nuevo.
+create or replace function public.nx_bot_rename(
+  p_bot_id uuid,
+  p_name text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_bot public.nx_bots%rowtype;
+  v_name text := trim(coalesce(p_name, ''));
+begin
+  if v_uid is null then
+    raise exception using errcode = 'PT401', message = 'Inicia sesión para renombrar el bot';
+  end if;
+  select b.* into v_bot
+  from public.nx_bots b
+  join public.nx_bot_apps a on a.id = b.app_id
+  where b.id = p_bot_id and a.owner_id = v_uid;
+  if not found then
+    raise exception using errcode = 'PT404', message = 'Bot no encontrado';
+  end if;
+  if char_length(v_name) < 1 or char_length(v_name) > 80 then
+    raise exception using errcode = 'PT400', message = 'El nombre del bot debe tener entre 1 y 80 caracteres';
+  end if;
+  update public.nx_bots set name = v_name where id = v_bot.id;
+  update public.nx_profiles set display_name = v_name, updated_at = now() where id = v_bot.user_id;
+  return jsonb_build_object('bot_id', v_bot.id, 'name', v_name);
+end;
+$$;
+
+-- Quitar un bot de un servidor. Puede hacerlo el dueño o un admin del
+-- servidor, o el dueño de la app.
+create or replace function public.nx_bot_uninstall(
+  p_bot_id uuid,
+  p_space_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_bot public.nx_bots%rowtype;
+  v_is_owner boolean;
+  v_role text;
+  v_can_remove boolean := false;
+  v_deleted int;
+begin
+  if v_uid is null then
+    raise exception using errcode = 'PT401', message = 'Inicia sesión para quitar un bot';
+  end if;
+  select b.* into v_bot from public.nx_bots b where b.id = p_bot_id;
+  if not found then
+    raise exception using errcode = 'PT404', message = 'Bot no encontrado';
+  end if;
+
+  select exists(
+    select 1 from public.nx_spaces s
+    where s.id = p_space_id and s.owner_id = v_uid
+  ) into v_is_owner;
+  if not v_is_owner then
+    select role into v_role from public.nx_members
+    where space_id = p_space_id and user_id = v_uid;
+  end if;
+
+  select exists(
+    select 1 from public.nx_bot_apps a
+    where a.id = v_bot.app_id and a.owner_id = v_uid
+  ) into v_can_remove;
+
+  if not (v_is_owner or coalesce(v_role, '') = 'admin' or v_can_remove) then
+    raise exception using errcode = 'PT403', message = 'Solo el dueño, un administrador o el dueño del bot puede quitarlo';
+  end if;
+
+  delete from public.nx_bot_installations
+  where bot_id = v_bot.id and space_id = p_space_id;
+  get diagnostics v_deleted = row_count;
+  if v_deleted = 0 then
+    raise exception using errcode = 'PT404', message = 'El bot no está en ese servidor';
+  end if;
+
+  delete from public.nx_members
+  where space_id = p_space_id and user_id = v_bot.user_id;
+
+  return jsonb_build_object('bot_id', v_bot.id, 'space_id', p_space_id, 'removed', true);
+end;
+$$;
+
+-- Prefijo del token activo, para que el panel recuerde cuál está en uso sin
+-- enseñar la clave completa (que solo se muestra al crearla o regenerarla).
+create or replace function public.nx_bot_token_info(
+  p_bot_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_row public.nx_bot_tokens%rowtype;
+begin
+  if v_uid is null then
+    raise exception using errcode = 'PT401', message = 'Inicia sesión para ver el token';
+  end if;
+  if not exists(
+    select 1 from public.nx_bots b
+    join public.nx_bot_apps a on a.id = b.app_id
+    where b.id = p_bot_id and a.owner_id = v_uid
+  ) then
+    raise exception using errcode = 'PT404', message = 'Bot no encontrado';
+  end if;
+  select * into v_row from public.nx_bot_tokens where bot_id = p_bot_id;
+  if not found then
+    return jsonb_build_object('prefix', null, 'created_at', null);
+  end if;
+  return jsonb_build_object(
+    'prefix', v_row.token_prefix,
+    'created_at', v_row.created_at
+  );
+end;
+$$;
+
+revoke all on function public.nx_bot_set_enabled(uuid, boolean) from public;
+grant execute on function public.nx_bot_set_enabled(uuid, boolean) to authenticated;
+
+revoke all on function public.nx_bot_rename(uuid, text) from public;
+grant execute on function public.nx_bot_rename(uuid, text) to authenticated;
+
+revoke all on function public.nx_bot_uninstall(uuid, uuid) from public;
+grant execute on function public.nx_bot_uninstall(uuid, uuid) to authenticated;
+
+revoke all on function public.nx_bot_token_info(uuid) from public;
+grant execute on function public.nx_bot_token_info(uuid) to authenticated;
