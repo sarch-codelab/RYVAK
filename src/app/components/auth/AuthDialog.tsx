@@ -2,15 +2,17 @@ import { useEffect, useId, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2, ShieldCheck } from 'lucide-react';
 import {
   signInWithEmail,
+  signInWithInfiniHon,
   signInWithProvider,
   signUpWithEmail,
+  INFINIHON_SIGNUP_URL,
   type RemoteUser,
 } from '../../lib/backend';
 import { isBackendConfigured } from '../../lib/supabaseClient';
 import { APP_NAME } from '../../lib/brand';
 import { IconButton } from '../ui/IconButton';
 
-type Mode = 'signin' | 'signup' | 'done';
+type Mode = 'signin' | 'signup' | 'done' | 'infinihon';
 
 interface AuthDialogProps {
   onClose: () => void;
@@ -30,6 +32,8 @@ export function AuthDialog({ onClose, onAuthenticated }: AuthDialogProps) {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [age, setAge] = useState('');
+  const [ihEmail, setIhEmail] = useState('');
+  const [ihPassword, setIhPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -48,6 +52,18 @@ export function AuthDialog({ onClose, onAuthenticated }: AuthDialogProps) {
   const submit = async () => {
     setError(null);
     setNotice(null);
+    if (!configured) {
+      setError('Para crear una cuenta hace falta el servidor conectado.');
+      return;
+    }
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      setError('Escribe un correo válido, por ejemplo tu@correo.com.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('La contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
     setBusy(true);
     try {
       if (mode === 'signup') {
@@ -65,11 +81,47 @@ export function AuthDialog({ onClose, onAuthenticated }: AuthDialogProps) {
           setMode('done');
           setNotice('Te enviamos un correo para confirmar tu cuenta.');
         } else {
-          onClose();
+          // Sin confirmación por correo la sesión ya existe: entrar directo.
+          const session = await signInWithEmail(email, password);
+          if (session.ok) {
+            onAuthenticated(session.data);
+            onClose();
+          } else {
+            setError(session.error);
+          }
         }
         return;
       }
       const res = await signInWithEmail(email, password);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      onAuthenticated(res.data);
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitInfiniHon = async () => {
+    setError(null);
+    setNotice(null);
+    if (!configured) {
+      setError('InfiniHon necesita el servidor conectado para entrar.');
+      return;
+    }
+    if (!/^\S+@\S+\.\S+$/.test(ihEmail.trim())) {
+      setError('Escribe el correo de tu cuenta de InfiniHon.');
+      return;
+    }
+    if (ihPassword.length === 0) {
+      setError('Escribe tu contraseña de InfiniHon.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await signInWithInfiniHon(ihEmail, ihPassword);
       if (!res.ok) {
         setError(res.error);
         return;
@@ -155,6 +207,73 @@ export function AuthDialog({ onClose, onAuthenticated }: AuthDialogProps) {
                 Volver a la app
               </button>
             </div>
+          ) : mode === 'infinihon' ? (
+            <>
+              <div className="flex items-start gap-3 mb-4">
+                <InfiniHonMark size={32} />
+                <p className="text-xs text-(--app-text)/70 leading-relaxed">
+                  Entra con tu cuenta de{' '}
+                  <strong className="font-semibold text-(--app-text)">InfiniHon</strong>. Si no
+                  tienes, créala gratis en su web y vuelve aquí.
+                </p>
+              </div>
+              <div className="space-y-2.5">
+                <Field
+                  label="Correo de InfiniHon"
+                  value={ihEmail}
+                  onChange={setIhEmail}
+                  placeholder="tu@correo.com"
+                  type="email"
+                  autoComplete="email"
+                />
+                <Field
+                  label="Contraseña de InfiniHon"
+                  value={ihPassword}
+                  onChange={setIhPassword}
+                  placeholder="Tu contraseña"
+                  type="password"
+                  revealable
+                  autoComplete="current-password"
+                />
+              </div>
+
+              {error && (
+                <p
+                  role="alert"
+                  className="mt-3 text-xs text-[#F04452] bg-[#F04452]/10 border border-[#F04452]/30 rounded-md px-2.5 py-2"
+                >
+                  {error}
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void submitInfiniHon()}
+                disabled={busy || !ihEmail || ihPassword.length === 0}
+                className="mt-4 w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#7C3AED] text-white text-sm font-bold hover:bg-[#6B2ED6] disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              >
+                {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}
+                Entrar con InfiniHon
+              </button>
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <a
+                  href={INFINIHON_SIGNUP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#9D6BFF] hover:underline"
+                >
+                  Crear cuenta en InfiniHon ↗
+                </a>
+                <button
+                  type="button"
+                  onClick={() => switchMode('signin')}
+                  className="text-(--app-text)/70 hover:text-(--app-text)"
+                >
+                  Volver
+                </button>
+              </div>
+            </>
           ) : (
             <>
               <div className="space-y-2.5">
@@ -273,6 +392,16 @@ export function AuthDialog({ onClose, onAuthenticated }: AuthDialogProps) {
                 </p>
               )}
 
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => switchMode('infinihon')}
+                className="mt-2.5 w-full flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl bg-white/[0.04] border border-white/15 text-white text-sm font-semibold hover:bg-white/[0.08] hover:border-white/25 active:scale-[0.99] transition-all disabled:opacity-60 disabled:pointer-events-none"
+              >
+                <InfiniHonMark size={18} />
+                Entrar con InfiniHon
+              </button>
+
               <p className="mt-4 text-[11px] text-(--app-text)/50 leading-relaxed">
                 RYVAK es para mayores de 13 años. Si declaras entre 13 y 17, tu cuenta queda como
                 menor y no recibes mensajes directos de nadie.
@@ -282,6 +411,19 @@ export function AuthDialog({ onClose, onAuthenticated }: AuthDialogProps) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Monograma de InfiniHon («iH»), sin depender de otra web para verse. */
+function InfiniHonMark({ size = 20 }: { size?: number }) {
+  return (
+    <span
+      aria-hidden
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
+      className="inline-flex shrink-0 select-none items-center justify-center rounded-full bg-gradient-to-br from-white via-[#E4E9F2] to-[#9AA6B8] font-black leading-none tracking-tight text-[#0A0A0B]"
+    >
+      iH
+    </span>
   );
 }
 

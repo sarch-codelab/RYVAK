@@ -8,7 +8,12 @@
  */
 
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { getClient, isBackendConfigured, resetClientForTests } from './supabaseClient';
+import {
+  getClient,
+  isBackendConfigured,
+  readBackendConfig,
+  resetClientForTests,
+} from './supabaseClient';
 
 export interface RemoteUser {
   id: string;
@@ -99,6 +104,49 @@ function messageOf(error: unknown): string {
   return 'Error de conexión con el servidor';
 }
 
+/**
+ * Traduce los errores de Auth de Supabase a frases claras en español.
+ *
+ * Antes se enseñaba el mensaje tal cual llegaba («Invalid login credentials»,
+ * «Email address ... is invalid»): en inglés y sin decir qué hacer. Aquí se
+ * reconocen los casos frecuentes y se deja el original solo si no se conoce.
+ */
+export function friendlyAuthError(message: string): string {
+  const text = message.toLowerCase();
+  if (text.includes('invalid login credentials')) return 'Correo o contraseña incorrectos.';
+  if (text.includes('email not confirmed')) {
+    return 'Tu correo aún no está confirmado. Revisa tu bandeja de entrada.';
+  }
+  if (
+    text.includes('user already registered') ||
+    text.includes('already been registered') ||
+    text.includes('already exists')
+  ) {
+    return 'Ese correo ya tiene cuenta. Prueba a entrar.';
+  }
+  if (text.includes('password should be at least') || text.includes('password is too short')) {
+    return 'La contraseña es demasiado corta. Usa al menos 6 caracteres.';
+  }
+  if (
+    text.includes('invalid email') ||
+    (text.includes('email address') && text.includes('invalid')) ||
+    text.includes('unable to validate email')
+  ) {
+    return 'Escribe un correo válido, por ejemplo tu@correo.com.';
+  }
+  if (text.includes('rate limit') || text.includes('too many')) {
+    return 'Demasiados intentos seguidos. Espera un momento y vuelve a probar.';
+  }
+  if (text.includes('signups not allowed')) return 'El registro está cerrado ahora mismo.';
+  if (text.includes('provider is not enabled')) {
+    return 'Ese método de acceso no está activo ahora mismo.';
+  }
+  if (text.includes('failed to fetch') || text.includes('network')) {
+    return 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.';
+  }
+  return message || 'No se pudo completar el acceso. Inténtalo de nuevo.';
+}
+
 /** Deriva un handle estable y legible del correo o del nombre. */
 export function toHandle(input: string): string {
   const base = input.includes('@') ? input.split('@')[0] : input;
@@ -159,7 +207,7 @@ export async function signUpWithEmail(
       },
     },
   });
-  if (error) return fail(messageOf(error));
+  if (error) return fail(friendlyAuthError(messageOf(error)));
   // Con confirmación de correo activada no hay sesión todavía.
   return ok({ needsConfirmation: !data.session });
 }
@@ -174,7 +222,7 @@ export async function signInWithEmail(
 
   clearSignedOutMark();
   const { data, error } = await client.auth.signInWithPassword({ email, password });
-  if (error) return fail(messageOf(error));
+  if (error) return fail(friendlyAuthError(messageOf(error)));
   if (!data.user) return fail('Credenciales inválidas');
   return ok(mapUser(data.user));
 }
@@ -199,8 +247,85 @@ export async function signInWithProvider(
     provider,
     options: { redirectTo, scopes: provider === 'discord' ? 'identify email' : undefined },
   });
-  if (error) return fail(messageOf(error));
+  if (error) return fail(friendlyAuthError(messageOf(error)));
   return ok({ redirect: true as const });
+}
+
+/** Página de acceso de InfiniHon, para crear cuenta o recuperarla. */
+export const INFINIHON_SIGNUP_URL = 'https://infinihon.vercel.app/auth';
+
+/** Mensajes de error del puente de InfiniHon (Edge Function `infinihon-auth`). */
+export function infiniHonErrorMessage(code: string | undefined, status = 0): string {
+  switch (code) {
+    case 'infinihon_credentials':
+      return 'Correo o contraseña de InfiniHon incorrectos.';
+    case 'infinihon_unconfirmed':
+      return 'Tu cuenta de InfiniHon aún no confirmó el correo. Entra a infinihon.vercel.app/auth y confírmala.';
+    case 'infinihon_rate_limit':
+      return 'Demasiados intentos con InfiniHon. Espera un momento y vuelve a probar.';
+    case 'infinihon_no_email':
+      return 'Tu cuenta de InfiniHon no tiene correo. Usa otra forma de entrar.';
+    case 'infinihon_unavailable':
+      return 'El acceso con InfiniHon no está disponible ahora mismo. Entra con correo o Discord.';
+    case 'ryvak_session_failed':
+      return 'InfiniHon te validó, pero RYVAK no pudo abrir tu sesión. Inténtalo otra vez.';
+    case 'bad_request':
+      return 'Escribe tu correo y tu contraseña de InfiniHon.';
+    default:
+      if (status === 404) {
+        return 'El acceso con InfiniHon no está disponible ahora mismo. Entra con correo o Discord.';
+      }
+      return 'No se pudo entrar con InfiniHon. Inténtalo de nuevo.';
+  }
+}
+
+/**
+ * Acceso con una cuenta de InfiniHon.
+ *
+ * La contraseña viaja a la Edge Function `infinihon-auth` del proyecto de
+ * RYVAK, que comprueba la cuenta contra InfiniHon y devuelve una sesión de
+ * RYVAK ya creada (el usuario se crea la primera vez). La sesión se instala
+ * con `setSession`, así que el resto de la app funciona igual que con correo.
+ */
+export async function signInWithInfiniHon(
+  email: string,
+  password: string,
+): Promise<BackendResult<RemoteUser>> {
+  if (!isBackendConfigured()) return fail('Backend no configurado');
+  const config = readBackendConfig();
+  const client = await getClient();
+  if (!config || !client) return fail('No se pudo cargar el cliente de backend');
+
+  clearSignedOutMark();
+  let res: Response;
+  try {
+    res = await fetch(`${config.url}/functions/v1/infinihon-auth`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: config.anonKey,
+        Authorization: `Bearer ${config.anonKey}`,
+      },
+      body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+    });
+  } catch {
+    return fail('No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.');
+  }
+
+  const payload = await res.json().catch(() => null);
+  if (!res.ok || !payload?.session?.access_token || !payload?.session?.refresh_token) {
+    return fail(infiniHonErrorMessage(payload?.error ?? payload?.code, res.status));
+  }
+
+  const { data: sessionData, error } = await client.auth.setSession({
+    access_token: String(payload.session.access_token),
+    refresh_token: String(payload.session.refresh_token),
+  });
+  if (error) return fail(friendlyAuthError(messageOf(error)));
+
+  const user = sessionData?.user ?? (await client.auth.getUser()).data.user;
+  if (!user) return fail('No se pudo abrir la sesión. Inténtalo de nuevo.');
+  return ok(mapUser(user));
 }
 
 /**

@@ -2,15 +2,17 @@ import { useEffect, useId, useState } from 'react';
 import { CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react';
 import {
   signInWithEmail,
+  signInWithInfiniHon,
   signInWithProvider,
   signUpWithEmail,
+  INFINIHON_SIGNUP_URL,
   type RemoteUser,
 } from '../../lib/backend';
 import { isBackendConfigured } from '../../lib/supabaseClient';
 import { APP_NAME } from '../../lib/brand';
 import { LogoWordmark } from '../brand/Logo';
 
-type Mode = 'signin' | 'signup' | 'done';
+type Mode = 'signin' | 'signup' | 'done' | 'infinihon';
 
 interface AuthPageProps {
   /** Se llama al entrar. La app navega a la pantalla principal. */
@@ -33,6 +35,8 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [age, setAge] = useState('');
+  const [ihEmail, setIhEmail] = useState('');
+  const [ihPassword, setIhPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -50,6 +54,14 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
       setError(
         'Este build no tiene servidor conectado. Sin servidor no hay cuentas y no se puede entrar.',
       );
+      return;
+    }
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      setError('Escribe un correo válido, por ejemplo tu@correo.com.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('La contraseña debe tener al menos 6 caracteres.');
       return;
     }
     setBusy(true);
@@ -72,6 +84,36 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
         return;
       }
       const res = await signInWithEmail(email, password);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      onAuthenticated(res.data);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitInfiniHon = async () => {
+    setError(null);
+    setNotice(null);
+    if (!configured) {
+      setError(
+        'Este build no tiene servidor conectado. Sin servidor no hay cuentas y no se puede entrar.',
+      );
+      return;
+    }
+    if (!/^\S+@\S+\.\S+$/.test(ihEmail.trim())) {
+      setError('Escribe el correo de tu cuenta de InfiniHon.');
+      return;
+    }
+    if (ihPassword.length === 0) {
+      setError('Escribe tu contraseña de InfiniHon.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await signInWithInfiniHon(ihEmail, ihPassword);
       if (!res.ok) {
         setError(res.error);
         return;
@@ -110,6 +152,19 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
     age.trim() !== '' && Number.isInteger(ageNumber) && ageNumber > 0 && ageNumber < 13;
   const filledIn = email.length > 0 && password.length >= 6 && (mode !== 'signup' || ageValid);
   const canSubmit = filledIn && !busy;
+  const ihFilled = /^\S+@\S+\.\S+$/.test(ihEmail.trim()) && ihPassword.length > 0;
+  const title =
+    mode === 'signup'
+      ? 'Crea tu cuenta'
+      : mode === 'infinihon'
+        ? 'Entra con InfiniHon'
+        : `Entra a ${APP_NAME}`;
+  const subtitle =
+    mode === 'signup'
+      ? 'Tu nick, tu correo y ya estás dentro.'
+      : mode === 'infinihon'
+        ? 'Usa tu cuenta de InfiniHon. Si aún no tienes, créala gratis en un minuto.'
+        : 'Tu gente, tus canales y tus partidas en un solo sitio.';
 
   return (
     <div
@@ -142,14 +197,8 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
       <main className="flex-1 flex items-center justify-center px-4 pb-10">
         <div className="w-full max-w-[400px]">
           <div className="text-center mb-7">
-            <h1 className="text-2xl font-bold tracking-tight mb-1.5">
-              {mode === 'signup' ? 'Crea tu cuenta' : `Entra a ${APP_NAME}`}
-            </h1>
-            <p className="text-sm text-(--app-text)/55 leading-relaxed">
-              {mode === 'signup'
-                ? 'Tu nick, tu correo y ya estás dentro.'
-                : 'Tu gente, tus canales y tus partidas en un solo sitio.'}
-            </p>
+            <h1 className="text-2xl font-bold tracking-tight mb-1.5">{title}</h1>
+            <p className="text-sm text-(--app-text)/55 leading-relaxed">{subtitle}</p>
           </div>
 
           <div className="rounded-2xl bg-[#121214] border border-white/10 p-6 shadow-2xl">
@@ -176,6 +225,74 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
                   Volver a entrar
                 </button>
               </div>
+            ) : mode === 'infinihon' ? (
+              <>
+                <div className="flex items-start gap-3 mb-4">
+                  <InfiniHonMark size={36} />
+                  <p className="text-xs text-(--app-text)/60 leading-relaxed">
+                    Escribe el correo y la contraseña de tu cuenta de{' '}
+                    <strong className="font-semibold text-(--app-text)">InfiniHon</strong>. Tu
+                    perfil de RYVAK se crea solo la primera vez.
+                  </p>
+                </div>
+                <div className="space-y-3">
+                  <Field
+                    label="Correo de InfiniHon"
+                    value={ihEmail}
+                    onChange={setIhEmail}
+                    placeholder="tu@correo.com"
+                    type="email"
+                    autoComplete="email"
+                  />
+                  <Field
+                    label="Contraseña de InfiniHon"
+                    value={ihPassword}
+                    onChange={setIhPassword}
+                    placeholder="Tu contraseña"
+                    type="password"
+                    revealable
+                    autoComplete="current-password"
+                    onEnter={ihFilled && !busy ? () => void submitInfiniHon() : undefined}
+                  />
+                </div>
+
+                {error && (
+                  <p
+                    role="alert"
+                    className="mt-3 text-xs text-[#F04452] bg-[#F04452]/10 border border-[#F04452]/30 rounded-md px-2.5 py-2 leading-relaxed"
+                  >
+                    {error}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void submitInfiniHon()}
+                  disabled={!ihFilled || busy}
+                  className="mt-4 w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#7C3AED] text-white text-sm font-bold hover:bg-[#6B2ED6] disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                >
+                  {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}
+                  Entrar con InfiniHon
+                </button>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <a
+                    href={INFINIHON_SIGNUP_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#9D6BFF] hover:underline font-medium"
+                  >
+                    Crear cuenta en InfiniHon ↗
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => switchMode('signin')}
+                    className="text-(--app-text)/60 hover:text-(--app-text) transition-colors"
+                  >
+                    Volver
+                  </button>
+                </div>
+              </>
             ) : (
               <>
                 <div className="space-y-3">
@@ -301,9 +418,18 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
                   permisos de bot que aquí no existen. Decirlo antes es mejor que
                   dejar que se espere una importación que no va a ocurrir.
                 */}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => switchMode('infinihon')}
+                  className="mt-2.5 w-full flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl bg-white/[0.04] border border-white/15 text-white text-sm font-semibold hover:bg-white/[0.08] hover:border-white/25 active:scale-[0.99] transition-all disabled:opacity-60 disabled:pointer-events-none"
+                >
+                  <InfiniHonMark size={18} />
+                  Entrar con InfiniHon
+                </button>
                 <p className="mt-2.5 text-[11px] text-(--app-text)/45 leading-relaxed text-center">
-                  Entra con tu cuenta de Discord y traemos tu nombre, tu @ y tu foto. Eso es lo
-                  único que llega: tus servidores, tus canales y tus mensajes de Discord{' '}
+                  Con Discord o InfiniHon traemos tu nombre, tu @ y tu foto. Tus servidores,
+                  canales y mensajes de Discord{' '}
                   <strong className="font-semibold text-(--app-text)/60">no</strong> se pueden
                   importar y se quedan donde están.
                 </p>
@@ -337,6 +463,24 @@ function ArrowLeftIcon() {
     >
       <path d="M19 12H5M12 19l-7-7 7-7" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+/**
+ * Marca de InfiniHon para el botón de acceso.
+ *
+ * Un monograma propio («iH») en lugar de descargar el logo de otra web: así
+ * el botón no depende de que infinihon.vercel.app esté arriba para verse.
+ */
+function InfiniHonMark({ size = 20 }: { size?: number }) {
+  return (
+    <span
+      aria-hidden
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
+      className="inline-flex shrink-0 select-none items-center justify-center rounded-full bg-gradient-to-br from-white via-[#E4E9F2] to-[#9AA6B8] font-black leading-none tracking-tight text-[#0A0A0B]"
+    >
+      iH
+    </span>
   );
 }
 

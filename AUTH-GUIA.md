@@ -3,16 +3,25 @@
 Respuesta corta: **no necesitas Google Cloud**, y el proyecto de Supabase de InfiniHon
 **no se toca**. RYVAK va con su propia base. Abajo está el paso a paso.
 
-> **Estado comprobado:** el proyecto **RYVAK** ya existe en Supabase
-> (`vvqxzpjfrsanlhtoemya`, us-east-2) y el esquema está aplicado: 15 tablas con
-> RLS, 32 políticas, triggers y realtime. La URL del sitio apunta a
-> `https://ryvak-app.vercel.app` en producción y a `localhost:5173/4173` en
-> desarrollo. El `.env` local ya tiene credenciales y Vercel también.
+> **Estado comprobado (29 de diciembre de 2026):** el proyecto **RYVAK** existe
+> en Supabase (`vvqxzpjfrsanlhtoemya`, us-east-2) con el esquema aplicado.
 >
-> **Lo único que falta es el proveedor de Discord**: hay que registrar una
-> aplicación en el Discord Developer Portal y pegar su Client ID y Secret en
-> Supabase → Authentication → Providers → Discord. Sin eso, el botón de Discord
-> devuelve `provider is not enabled`. Los pasos están abajo.
+> - **Site URL** = `https://ryvak-app.vercel.app` (antes apuntaba a
+>   `ryvak-gg.vercel.app`, que no es la app).
+> - **Correo y contraseña**: funcionan al instante. `mailer_autoconfirm` está
+>   activo, así que crear cuenta entra directo, sin esperar un correo de
+>   confirmación (el SMTP gratuito de Supabase limita a 2 correos por hora y solo
+>   llega a miembros del proyecto).
+> - **Discord**: proveedor activo con Client ID y Secret. El botón redirige a
+>   Discord; comprueba que el portal de Discord tenga registrado
+>   `https://vvqxzpjfrsanlhtoemya.supabase.co/auth/v1/callback` como Redirect URI.
+> - **InfiniHon**: botón «Entrar con InfiniHon» y Edge Function `infinihon-auth`
+>   desplegada (ver sección 6). El proyecto de Supabase de InfiniHon
+>   (`jcizfmpagprxyhvzuymx`) no resuelve hoy (dominio inexistente), así que el
+>   botón responde «El acceso con InfiniHon no está disponible ahora mismo»
+>   hasta que su backend vuelva o se configure uno nuevo por secretos.
+> - **Recuperar contraseña**: falta configurar un SMTP propio (Resend, Brevo…).
+>   Sin eso los correos de recuperación no llegan a usuarios reales.
 >
 > El ERP (`portal pilot app`, `ugadesptdtbrzczxjtdx`) **no se toca**.
 
@@ -143,6 +152,55 @@ No configures los tres a la vez: si algo falla no sabrás cuál es.
 Si el paso 5 funciona, el backend está bien montado.
 
 ---
+
+## 6. Acceso con InfiniHon
+
+RYVAK tiene un método extra para quien ya usa **InfiniHon**: el botón
+**«Entrar con InfiniHon»** de la pantalla de acceso (`#/auth`) y del diálogo de
+cuenta.
+
+Cómo funciona:
+
+1. La persona escribe el correo y la contraseña de su cuenta de InfiniHon en
+   RYVAK.
+2. El navegador los envía a la Edge Function **`infinihon-auth`** del proyecto
+   de RYVAK (código en `supabase/functions/infinihon-auth/index.ts`). La
+   contraseña no se guarda en ningún sitio.
+3. La función comprueba la cuenta contra la API de Auth de InfiniHon
+   (`/auth/v1/token?grant_type=password` y luego `/auth/v1/user`).
+4. Si es válida, busca o crea el usuario en RYVAK con ese correo, le pone el
+   nombre y el @, y devuelve una sesión de RYVAK (`generate_link` + `verify`).
+5. El navegador instala la sesión con `setSession`. Desde ahí todo funciona
+   igual que con una cuenta normal.
+
+Quien no tenga cuenta de InfiniHon puede crearla en
+`https://infinihon.vercel.app/auth` (enlace «Crear cuenta en InfiniHon»).
+
+### Configuración
+
+La función usa tres secretos del proyecto de Supabase de RYVAK
+(**Edge Functions → Secrets**):
+
+| Secreto | Valor actual | Para qué |
+|---|---|---|
+| `INFINIHON_SUPABASE_URL` | `https://jcizfmpagprxyhvzuymx.supabase.co` | Proyecto de Supabase que autentica las cuentas de InfiniHon |
+| `INFINIHON_SUPABASE_KEY` | Llave publicable de InfiniHon | Llave pública (`sb_publishable_…`), la misma que usa la web de InfiniHon en el navegador |
+| `INFINIHON_SUPABASE_URL` / `INFINIHON_SUPABASE_KEY` | — | Si InfiniHon cambia de proyecto, cambia estos dos valores y no hace falta tocar el frontend |
+
+`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y `SUPABASE_ANON_KEY` los pone
+Supabase solo en la función. La llave de servicio nunca sale de ahí.
+
+Para redesplegar desde el repo:
+
+```bash
+supabase functions deploy infinihon-auth --no-verify-jwt --project-ref vvqxzpjfrsanlhtoemya
+```
+
+> **Aviso sobre InfiniHon:** su repositorio (`sarch-codelab/infinihon`) guarda
+> una llave de SQLite Cloud en el HTML y compara contraseñas en texto plano, y
+> su proyecto actual de Supabase no resuelve. Conviene arreglar eso en InfiniHon:
+> RYVAK no copia esas prácticas; aquí las contraseñas viajan solo por HTTPS a la
+> función y nunca se almacenan.
 
 ## Lo que falta después
 

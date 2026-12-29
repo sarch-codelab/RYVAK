@@ -49,9 +49,10 @@ describe('contrato con el esquema de Supabase', () => {
   const sql = tablesInSql();
   const code = tablesInCode();
 
-  it('lee las diecinueve tablas del esquema', () => {
-    // 19 con `nx_friendships` (amigos y solicitudes).
-    expect(sql.size).toBe(19);
+  it('lee las veintisiete tablas del esquema', () => {
+    // 19 del chat y los amigos + 8 de RYVAK Developer (bots, comandos, webhooks,
+    // actividad y enlaces de invitación), que viven también en schema.sql.
+    expect(sql.size).toBe(27);
   });
 
   it('toda tabla que usa el código existe en el SQL', () => {

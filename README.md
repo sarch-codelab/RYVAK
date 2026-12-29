@@ -87,6 +87,8 @@ base de datos real (**Supabase** con Row Level Security) cuando hay backend conf
 - **Seguridad**: mensajes directos solo de amigos por defecto, modo menor, aviso de enlaces de estafa,
   reportes y dominio bloqueados.
 - **Rendimiento medible**: modo liviano automático, medición de FPS y memoria en `#/rendimiento`.
+- **Acceso**: correo y contraseña (entrada inmediata), Discord por OAuth y **cuenta de InfiniHon**
+  (Edge Function `infinihon-auth`; ver [AUTH-GUIA.md](./AUTH-GUIA.md#6-acceso-con-infinihon)).
 
 ### RYVAK Developer (bots para todos)
 Un portal propio, como Discord Developer, donde cualquier usuario crea sus apps y bots:

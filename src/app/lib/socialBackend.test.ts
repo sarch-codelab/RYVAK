@@ -180,6 +180,9 @@ describe('socialBackend: grupos LFG', () => {
       return { data: { ...lfgRow, author_id: 'u-yo', filled: 1 }, error: null };
     });
 
+    // Fecha futura respecto al día en que se ejecuta la prueba: con una fecha
+    // fija, el grupo caduca antes de crearse y la prueba falla con el tiempo.
+    const startMs = Date.now() + 24 * 3600_000;
     const res = await createLfgPostRemote({
       authorId: 'u-yo',
       authorName: 'Yo',
@@ -191,7 +194,7 @@ describe('socialBackend: grupos LFG', () => {
       rolesNeeded: ['IGL'],
       slots: 5,
       note: 'Ranked',
-      startsAt: Date.parse('2026-12-28T10:00:00.000Z'),
+      startsAt: startMs,
     });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
@@ -209,7 +212,7 @@ describe('socialBackend: grupos LFG', () => {
     expect(row.status).toBe('open');
     expect(row.filled).toBe(0);
     // Caduca dos horas después de la hora de inicio.
-    expect(row.expires_at).toBe(new Date(Date.parse('2026-12-28T10:00:00.000Z') + 2 * 3600_000).toISOString());
+    expect(row.expires_at).toBe(new Date(startMs + 2 * 3600_000).toISOString());
 
     const memberInsert = calls.find((c) => c.table === 'nx_lfg_members')!;
     expect(memberInsert.ops.find((o) => o.type === 'insert')!.args[0]).toEqual({
