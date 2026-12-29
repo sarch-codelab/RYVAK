@@ -4,6 +4,7 @@
  * Todo pasa por las RPC de `supabase/bots.sql`:
  *  - `nx_bot_create_app`: crea app + bot y devuelve el token UNA vez.
  *  - `nx_bot_install`: añade el bot a un servidor (dueño o admin).
+ *  - `nx_bot_regenerate_token`: genera un token nuevo y anula el anterior.
  *  - Las tablas `nx_bot_apps`, `nx_bots` y `nx_bot_installations` se leen
  *    con RLS: cada persona solo ve lo suyo.
  */
@@ -215,6 +216,24 @@ export async function createBotApp(input: {
     return fail('El servidor no devolvió los datos del bot');
   }
   return ok({ appId: row.app_id, botId: row.bot_id, userId: row.user_id, token: row.token });
+}
+
+/** Regenera el token del bot. El token anterior deja de funcionar y el nuevo vuelve una sola vez. */
+export async function regenerateBotToken(
+  botId: string,
+): Promise<DeveloperResult<{ botId: string; token: string }>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  if (!botId) return fail('Bot no válido');
+
+  const { data, error } = await client.rpc('nx_bot_regenerate_token', {
+    p_bot_id: botId,
+  });
+  if (error) return fail(messageOf(error));
+
+  const row = (data ?? null) as { bot_id?: string; token?: string } | null;
+  if (!row?.bot_id || !row.token) return fail('El servidor no devolvió el token nuevo');
+  return ok({ botId: row.bot_id, token: row.token });
 }
 
 /** Instala un bot en un servidor. El servidor comprueba que eres dueño o admin. */

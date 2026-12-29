@@ -1855,6 +1855,50 @@ begin
 end;
 $$;
 
+create or replace function public.nx_bot_regenerate_token(
+  p_bot_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_bot public.nx_bots%rowtype;
+  v_token text;
+begin
+  if v_uid is null then
+    raise exception using errcode = 'PT401', message = 'Inicia sesión para regenerar el token';
+  end if;
+
+  select b.* into v_bot
+  from public.nx_bots b
+  join public.nx_bot_apps a on a.id = b.app_id
+  where b.id = p_bot_id and a.owner_id = v_uid;
+  if not found then
+    raise exception using errcode = 'PT404', message = 'Bot no encontrado';
+  end if;
+
+  v_token := 'ryv_' || encode(extensions.gen_random_bytes(24), 'hex');
+
+  -- El hash anterior se reemplaza: el token viejo deja de funcionar al instante.
+  insert into public.nx_bot_tokens (bot_id, token_hash, token_prefix, created_at)
+  values (
+    v_bot.id,
+    encode(extensions.digest(v_token, 'sha256'), 'hex'),
+    left(v_token, 8),
+    now()
+  )
+  on conflict (bot_id) do update
+    set token_hash = excluded.token_hash,
+        token_prefix = excluded.token_prefix,
+        created_at = now();
+
+  return jsonb_build_object('bot_id', v_bot.id, 'token', v_token);
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- API de bots: una sola puerta RPC. El token viaja en el cuerpo y se valida
 -- contra el hash SHA-256. Se llama con la llave anon (sin sesión de usuario).
@@ -2044,6 +2088,9 @@ $$;
 -- ---------------------------------------------------------------------------
 revoke all on function public.nx_bot_create_app(text, text, text[]) from public;
 grant execute on function public.nx_bot_create_app(text, text, text[]) to authenticated;
+
+revoke all on function public.nx_bot_regenerate_token(uuid) from public;
+grant execute on function public.nx_bot_regenerate_token(uuid) to authenticated;
 
 revoke all on function public.nx_bot_install(uuid, uuid, text[]) from public;
 grant execute on function public.nx_bot_install(uuid, uuid, text[]) to authenticated;

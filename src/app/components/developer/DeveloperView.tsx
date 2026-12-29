@@ -19,6 +19,7 @@ import {
   listAdminSpaces,
   listBotApps,
   permissionLabel,
+  regenerateBotToken,
   type AdminSpace,
   type BotApp,
   type CreatedBot,
@@ -95,6 +96,9 @@ export function DeveloperView() {
   const [createError, setCreateError] = useState<string | null>(null);
 
   const [freshToken, setFreshToken] = useState<CreatedBot | null>(null);
+  const [regenOpen, setRegenOpen] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenError, setRegenError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const copyTimer = useRef<number | null>(null);
 
@@ -249,6 +253,26 @@ export function DeveloperView() {
     } else {
       setInviteError(`El bot se añadió, pero no se pudo refrescar la lista: ${reloaded.error}`);
     }
+  };
+
+  const handleRegenerate = async () => {
+    const bot = selected?.bot;
+    if (!bot) return;
+    setRegenerating(true);
+    setRegenError(null);
+    const result = await regenerateBotToken(bot.id);
+    setRegenerating(false);
+    if (!result.ok) {
+      setRegenError(result.error);
+      return;
+    }
+    setFreshToken({
+      appId: selected.id,
+      botId: bot.id,
+      userId: bot.userId,
+      token: result.data.token,
+    });
+    setRegenOpen(false);
   };
 
   const selectedFreshToken =
@@ -594,9 +618,24 @@ export function DeveloperView() {
 
                       {/* Token */}
                       <div className="rounded-2xl bg-(--app-bg-2) border border-white/10 p-4">
-                        <div className="flex items-center gap-2">
-                          <KeyRound className="w-4 h-4 text-[#F5B324]" aria-hidden />
-                          <h3 className="text-sm font-bold text-(--app-text)">Token del bot</h3>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <KeyRound className="w-4 h-4 text-[#F5B324] flex-shrink-0" aria-hidden />
+                            <h3 className="text-sm font-bold text-(--app-text)">Token del bot</h3>
+                          </div>
+                          {selected.bot && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRegenError(null);
+                                setRegenOpen(true);
+                              }}
+                              className="h-8 px-2.5 rounded-lg bg-(--app-bg-3) text-(--app-text)/75 hover:text-(--app-text) text-xs font-semibold flex items-center gap-1.5 flex-shrink-0 transition-colors"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" aria-hidden />
+                              Regenerar token
+                            </button>
+                          )}
                         </div>
                         {selectedFreshToken ? (
                           <>
@@ -622,8 +661,16 @@ export function DeveloperView() {
                           </>
                         ) : (
                           <p className="mt-2 text-xs text-(--app-text)/60 leading-relaxed">
-                            El token solo se muestra una vez, al crear el bot. Si lo perdiste,
-                            tendrás que regenerarlo.
+                            El token solo se muestra una vez. Si lo perdiste, regenera uno nuevo:
+                            el token anterior dejará de funcionar.
+                          </p>
+                        )}
+                        {regenError && (
+                          <p
+                            role="alert"
+                            className="mt-2 rounded-xl border border-[#F04452]/30 bg-[#F04452]/10 px-3 py-2.5 text-xs text-[#F04452] leading-relaxed"
+                          >
+                            {regenError}
                           </p>
                         )}
                       </div>
@@ -752,6 +799,54 @@ export function DeveloperView() {
           </div>
         </div>
       </div>
+
+      <Modal
+        open={regenOpen}
+        onClose={() => {
+          if (!regenerating) setRegenOpen(false);
+        }}
+        title="Regenerar token"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setRegenOpen(false)}
+              disabled={regenerating}
+              className="h-10 px-4 rounded-xl bg-(--app-bg-3) text-(--app-text)/80 hover:text-(--app-text) text-sm font-semibold disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleRegenerate()}
+              disabled={regenerating}
+              className="h-10 px-4 rounded-xl bg-[#F5B324] text-[#0A0A0B] text-sm font-bold hover:bg-[#e0a51a] disabled:opacity-50 inline-flex items-center gap-2"
+            >
+              {regenerating && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}
+              Regenerar token
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm text-(--app-text)/70 leading-relaxed">
+          <p>
+            Se generará un token nuevo para{' '}
+            <strong className="text-(--app-text)">{selected?.bot?.name ?? 'el bot'}</strong>.
+          </p>
+          <p>
+            El token actual dejará de funcionar al instante. El token nuevo se mostrará{' '}
+            <strong className="text-(--app-text)">una sola vez</strong>: cópialo y guárdalo.
+          </p>
+          {regenError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-[#F04452]/30 bg-[#F04452]/10 px-3 py-2.5 text-xs text-[#F04452] leading-relaxed"
+            >
+              {regenError}
+            </p>
+          )}
+        </div>
+      </Modal>
 
       <Modal
         open={createOpen}

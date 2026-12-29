@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => ({
   listBotApps: vi.fn(),
   listAdminSpaces: vi.fn(),
   createBotApp: vi.fn(),
   installBotOnSpace: vi.fn(),
+  regenerateBotToken: vi.fn(),
 }));
 
 vi.mock('../../lib/developer', async (importOriginal) => {
@@ -16,6 +17,7 @@ vi.mock('../../lib/developer', async (importOriginal) => {
     listAdminSpaces: mocks.listAdminSpaces,
     createBotApp: mocks.createBotApp,
     installBotOnSpace: mocks.installBotOnSpace,
+    regenerateBotToken: mocks.regenerateBotToken,
   };
 });
 
@@ -150,6 +152,31 @@ describe('panel RYVAK Developer', () => {
     );
     expect(screen.getByRole('tab', { name: 'Bot' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('button', { name: 'Copiar token' })).toBeTruthy();
+  });
+
+  it('regenera el token desde la pestaña Bot y lo muestra una sola vez', async () => {
+    mocks.listBotApps.mockResolvedValue({ ok: true, data: [existingApp] });
+    mocks.listAdminSpaces.mockResolvedValue({ ok: true, data: [adminSpace] });
+    mocks.regenerateBotToken.mockResolvedValue({
+      ok: true,
+      data: { botId: 'bot-1', token: 'ryv_token_nuevo_de_prueba_654321' },
+    });
+
+    render(<DeveloperView />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Bot' }));
+    expect(screen.queryByTestId('bot-token')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Regenerar token/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Regenerar token' });
+    expect(dialog.textContent).toMatch(/dejará de funcionar/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Regenerar token' }));
+
+    await waitFor(() => expect(mocks.regenerateBotToken).toHaveBeenCalledWith('bot-1'));
+    expect((await screen.findByTestId('bot-token')).textContent).toBe(
+      'ryv_token_nuevo_de_prueba_654321',
+    );
+    expect(screen.getByRole('button', { name: 'Copiar token' })).toBeTruthy();
+    expect(dialog.isConnected).toBe(false);
   });
 
   it('muestra el error si el servidor rechaza la invitación', async () => {
