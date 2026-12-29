@@ -12,6 +12,10 @@ const mocks = vi.hoisted(() => ({
   renameBot: vi.fn(),
   uninstallBotFromSpace: vi.fn(),
   getBotTokenInfo: vi.fn(),
+  listBotWebhooks: vi.fn(),
+  listBotAudit: vi.fn(),
+  createBotWebhook: vi.fn(),
+  deleteBotWebhook: vi.fn(),
 }));
 
 vi.mock('../../lib/developer', async (importOriginal) => {
@@ -28,6 +32,10 @@ vi.mock('../../lib/developer', async (importOriginal) => {
     renameBot: mocks.renameBot,
     uninstallBotFromSpace: mocks.uninstallBotFromSpace,
     getBotTokenInfo: mocks.getBotTokenInfo,
+    listBotWebhooks: mocks.listBotWebhooks,
+    listBotAudit: mocks.listBotAudit,
+    createBotWebhook: mocks.createBotWebhook,
+    deleteBotWebhook: mocks.deleteBotWebhook,
   };
 });
 
@@ -60,6 +68,8 @@ beforeEach(() => {
     ok: true,
     data: { prefix: 'ryv_abc1', createdAt: '2026-12-28T20:00:00.000Z' },
   });
+  mocks.listBotWebhooks.mockResolvedValue({ ok: true, data: [] });
+  mocks.listBotAudit.mockResolvedValue({ ok: true, data: [] });
 });
 
 afterEach(() => {
@@ -286,6 +296,78 @@ describe('panel RYVAK Developer', () => {
 
     await waitFor(() => expect(mocks.renameBot).toHaveBeenCalledWith('bot-1', 'NuevoBot'));
     expect(screen.getAllByText('NuevoBot').length).toBeGreaterThan(0);
+  });
+
+  it('muestra webhooks, añade uno nuevo y lista la actividad', async () => {
+    const hook = {
+      id: 'hook-1',
+      botId: 'bot-1',
+      url: 'https://hooks.ejemplo.com/ryvak',
+      secret: 'secreto_de_prueba_1234567890',
+      events: ['message.created'],
+      enabled: true,
+      createdAt: '2026-12-29T10:00:00.000Z',
+    };
+    const newHook = {
+      ...hook,
+      id: 'hook-2',
+      url: 'https://hooks.ejemplo.com/nuevo',
+      events: ['message.created', 'message.deleted'],
+    };
+    mocks.listBotApps.mockResolvedValue({ ok: true, data: [existingApp] });
+    mocks.listAdminSpaces.mockResolvedValue({ ok: true, data: [adminSpace] });
+    mocks.listBotWebhooks
+      .mockResolvedValueOnce({ ok: true, data: [hook] })
+      .mockResolvedValueOnce({ ok: true, data: [newHook, hook] });
+    mocks.listBotAudit.mockResolvedValue({
+      ok: true,
+      data: [
+        {
+          id: 2,
+          action: 'POST /channels/abc/messages',
+          detail: { ok: true },
+          ok: true,
+          createdAt: '2026-12-29T10:05:00.000Z',
+        },
+        {
+          id: 1,
+          action: 'webhook.message.created',
+          detail: { ok: false, error: 'Error de prueba' },
+          ok: false,
+          createdAt: '2026-12-29T10:00:00.000Z',
+        },
+      ],
+    });
+    mocks.createBotWebhook.mockResolvedValue({ ok: true, data: newHook });
+    mocks.deleteBotWebhook.mockResolvedValue({ ok: true, data: { id: 'hook-1' } });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<DeveloperView />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Eventos' }));
+
+    expect(await screen.findByText('https://hooks.ejemplo.com/ryvak')).toBeTruthy();
+    expect(screen.getByText('secreto_de_prueba_1234567890')).toBeTruthy();
+    expect(screen.getByText('POST /channels/abc/messages')).toBeTruthy();
+    expect(screen.getByText(/Error de prueba/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('URL del webhook'), {
+      target: { value: 'https://hooks.ejemplo.com/nuevo' },
+    });
+    fireEvent.click(screen.getByLabelText('Mensaje borrado'));
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir webhook' }));
+
+    await waitFor(() =>
+      expect(mocks.createBotWebhook).toHaveBeenCalledWith('bot-1', 'https://hooks.ejemplo.com/nuevo', [
+        'message.created',
+        'message.deleted',
+      ]),
+    );
+    expect(await screen.findByText('Webhook añadido.')).toBeTruthy();
+    expect(await screen.findByText('https://hooks.ejemplo.com/nuevo')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar webhook https://hooks.ejemplo.com/ryvak' }));
+    await waitFor(() => expect(mocks.deleteBotWebhook).toHaveBeenCalledWith('hook-1'));
+    expect(await screen.findByText('Webhook borrado.')).toBeTruthy();
   });
 
   it('muestra el error si el servidor rechaza la invitación', async () => {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   Bot,
   Check,
   Code2,
@@ -14,22 +15,32 @@ import {
   ShieldCheck,
   Trash2,
   TriangleAlert,
+  Webhook,
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import {
+  MAX_WEBHOOKS_PER_BOT,
+  WEBHOOK_EVENTS,
   createBotApp,
+  createBotWebhook,
+  deleteBotWebhook,
   getBotTokenInfo,
   installBotOnSpace,
   listAdminSpaces,
   listBotApps,
+  listBotAudit,
+  listBotWebhooks,
   permissionLabel,
   regenerateBotToken,
   renameBot,
   setBotEnabled,
   uninstallBotFromSpace,
   updateBotApp,
+  webhookEventLabel,
   type AdminSpace,
   type BotApp,
+  type BotAuditEntry,
+  type BotWebhook,
   type CreatedBot,
 } from '../../lib/developer';
 
@@ -42,6 +53,18 @@ const dateFormatter = new Intl.DateTimeFormat('es', {
 function formatDate(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? '—' : dateFormatter.format(date);
+}
+
+const dateTimeFormatter = new Intl.DateTimeFormat('es', {
+  day: '2-digit',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+function formatDateTime(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '—' : dateTimeFormatter.format(date);
 }
 
 function serverCountLabel(count: number): string {
@@ -95,7 +118,7 @@ export function DeveloperView() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'general' | 'bot'>('general');
+  const [tab, setTab] = useState<'general' | 'bot' | 'events'>('general');
 
   const [createOpen, setCreateOpen] = useState(false);
   const [appName, setAppName] = useState('');
@@ -129,6 +152,18 @@ export function DeveloperView() {
   const [installing, setInstalling] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteOk, setInviteOk] = useState<string | null>(null);
+
+  const [webhooks, setWebhooks] = useState<BotWebhook[]>([]);
+  const [audit, setAudit] = useState<BotAuditEntry[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [eventsTick, setEventsTick] = useState(0);
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [webhookEvents, setWebhookEvents] = useState<string[]>(['message.created']);
+  const [creatingWebhook, setCreatingWebhook] = useState(false);
+  const [webhookError, setWebhookError] = useState<string | null>(null);
+  const [webhookNotice, setWebhookNotice] = useState<string | null>(null);
+  const [deletingWebhookId, setDeletingWebhookId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -201,6 +236,33 @@ export function DeveloperView() {
       cancelled = true;
     };
   }, [selectedBotId]);
+
+  // Los avisos de webhooks no se mezclan entre apps.
+  useEffect(() => {
+    setWebhookError(null);
+    setWebhookNotice(null);
+  }, [selectedAppId]);
+
+  // Webhooks y actividad se cargan al abrir la pestaña Eventos.
+  useEffect(() => {
+    if (tab !== 'events' || !selectedBotId) return;
+    let cancelled = false;
+    setEventsLoading(true);
+    setEventsError(null);
+    void Promise.all([listBotWebhooks(selectedBotId), listBotAudit(selectedBotId)]).then(
+      ([hooksResult, auditResult]) => {
+        if (cancelled) return;
+        if (hooksResult.ok) setWebhooks(hooksResult.data);
+        if (auditResult.ok) setAudit(auditResult.data);
+        if (!hooksResult.ok) setEventsError(hooksResult.error);
+        else if (!auditResult.ok) setEventsError(auditResult.error);
+        setEventsLoading(false);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, selectedBotId, eventsTick]);
 
   // El selector siempre apunta a un servidor donde el bot aún no está.
   useEffect(() => {
@@ -429,6 +491,41 @@ export function DeveloperView() {
     setRegenOpen(false);
   };
 
+  const handleCreateWebhook = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const bot = selected?.bot;
+    if (!bot) return;
+    setCreatingWebhook(true);
+    setWebhookError(null);
+    setWebhookNotice(null);
+    const result = await createBotWebhook(bot.id, webhookUrl, webhookEvents);
+    setCreatingWebhook(false);
+    if (!result.ok) {
+      setWebhookError(result.error);
+      return;
+    }
+    setWebhookUrl('');
+    setWebhookEvents(['message.created']);
+    setWebhookNotice('Webhook añadido.');
+    setWebhooks((prev) => [result.data, ...prev]);
+    setEventsTick((tick) => tick + 1);
+  };
+
+  const handleDeleteWebhook = async (id: string, url: string) => {
+    if (!window.confirm(`¿Borrar el webhook ${url}?`)) return;
+    setDeletingWebhookId(id);
+    setWebhookError(null);
+    setWebhookNotice(null);
+    const result = await deleteBotWebhook(id);
+    setDeletingWebhookId(null);
+    if (!result.ok) {
+      setWebhookError(result.error);
+      return;
+    }
+    setWebhooks((prev) => prev.filter((hook) => hook.id !== id));
+    setWebhookNotice('Webhook borrado.');
+  };
+
   const selectedFreshToken =
     freshToken && selected && freshToken.appId === selected.id ? freshToken : null;
 
@@ -583,7 +680,7 @@ export function DeveloperView() {
                       aria-label="Secciones de la aplicación"
                       className="flex gap-1 px-3 border-t border-white/10"
                     >
-                      {(['general', 'bot'] as const).map((item) => {
+                      {(['general', 'bot', 'events'] as const).map((item) => {
                         const active = tab === item;
                         return (
                           <button
@@ -599,7 +696,7 @@ export function DeveloperView() {
                                 : 'border-transparent text-(--app-text)/55 hover:text-(--app-text)'
                             }`}
                           >
-                            {item === 'general' ? 'General' : 'Bot'}
+                            {item === 'general' ? 'General' : item === 'bot' ? 'Bot' : 'Eventos'}
                           </button>
                         );
                       })}
@@ -1056,6 +1153,250 @@ export function DeveloperView() {
                             </ul>
                           )}
                         </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {tab === 'events' && (
+                    <div
+                      id="developer-panel-events"
+                      role="tabpanel"
+                      aria-label="Eventos"
+                      className="space-y-4"
+                    >
+                      {/* Webhooks */}
+                      <div className="rounded-2xl bg-(--app-bg-2) border border-white/10 p-4">
+                        <div className="flex items-center gap-2">
+                          <Webhook className="w-4 h-4 text-[#A3F51E]" aria-hidden />
+                          <h3 className="text-sm font-bold text-(--app-text)">Webhooks</h3>
+                        </div>
+                        <p className="mt-2 text-xs text-(--app-text)/60 leading-relaxed">
+                          RYVAK envía un aviso a tu URL cuando pasa algo en un servidor donde está
+                          el bot. Cada aviso lleva la cabecera{' '}
+                          <code className="font-mono text-(--app-text)/80">X-RYVAK-Signature</code>{' '}
+                          con <code className="font-mono text-(--app-text)/80">sha256=</code> y la
+                          firma HMAC-SHA256 del cuerpo con el secreto del webhook.
+                        </p>
+
+                        {eventsLoading && webhooks.length === 0 ? (
+                          <div className="mt-3 flex items-center gap-2 text-xs text-(--app-text)/60">
+                            <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+                            Cargando webhooks…
+                          </div>
+                        ) : webhooks.length === 0 ? (
+                          <p className="mt-3 rounded-xl bg-(--app-bg-1) border border-white/10 px-3 py-2.5 text-xs text-(--app-text)/55">
+                            Todavía no hay webhooks.
+                          </p>
+                        ) : (
+                          <ul className="mt-3 space-y-2">
+                            {webhooks.map((hook) => (
+                              <li
+                                key={hook.id}
+                                className="rounded-xl bg-(--app-bg-1) border border-white/10 p-3 min-w-0 space-y-2"
+                              >
+                                <div className="flex items-start gap-2 min-w-0">
+                                  <code className="flex-1 min-w-0 text-xs font-mono text-(--app-text)/85 break-all">
+                                    {hook.url}
+                                  </code>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteWebhook(hook.id, hook.url)}
+                                    disabled={deletingWebhookId === hook.id}
+                                    aria-label={`Borrar webhook ${hook.url}`}
+                                    className="h-8 px-2 rounded-lg bg-[#F04452]/15 text-[#ff8a8d] hover:bg-[#F04452]/25 text-[11px] font-semibold flex items-center gap-1 flex-shrink-0 disabled:opacity-50 transition-colors"
+                                  >
+                                    {deletingWebhookId === hook.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
+                                    ) : (
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden />
+                                    )}
+                                    Borrar
+                                  </button>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {hook.events.map((eventName) => (
+                                    <span
+                                      key={eventName}
+                                      className="px-2 py-0.5 rounded-md bg-[#A3F51E]/15 text-[#A3F51E] text-[10px] font-bold"
+                                    >
+                                      {webhookEventLabel(eventName)}
+                                    </span>
+                                  ))}
+                                  <span className="text-[11px] text-(--app-text)/45">
+                                    Desde el {formatDate(hook.createdAt)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-[11px] text-(--app-text)/45 flex-shrink-0">
+                                    Secreto:
+                                  </span>
+                                  <code className="flex-1 min-w-0 text-[11px] font-mono text-(--app-text)/60 break-all">
+                                    {hook.secret}
+                                  </code>
+                                  <CopyButton
+                                    value={hook.secret}
+                                    field={`secret-${hook.id}`}
+                                    label="Copiar secreto del webhook"
+                                    copied={copied}
+                                    onCopy={copyValue}
+                                  />
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+
+                        {selected.bot && webhooks.length < MAX_WEBHOOKS_PER_BOT && (
+                          <form
+                            onSubmit={(event) => void handleCreateWebhook(event)}
+                            className="mt-4 space-y-2 border-t border-white/10 pt-3"
+                          >
+                            <label
+                              htmlFor="developer-webhook-url"
+                              className="block text-xs font-semibold text-(--app-text)/75"
+                            >
+                              URL del webhook
+                            </label>
+                            <input
+                              id="developer-webhook-url"
+                              type="url"
+                              value={webhookUrl}
+                              onChange={(event) => {
+                                setWebhookUrl(event.target.value);
+                                setWebhookError(null);
+                                setWebhookNotice(null);
+                              }}
+                              placeholder="https://mi-servidor.com/webhook"
+                              maxLength={500}
+                              required
+                              autoComplete="off"
+                              className="w-full h-10 px-3 rounded-xl bg-(--app-bg-1) border border-white/10 text-sm text-(--app-text) placeholder:text-(--app-text)/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B324]"
+                            />
+                            <fieldset>
+                              <legend className="text-[11px] font-bold uppercase tracking-wider text-(--app-text)/45">
+                                Eventos
+                              </legend>
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {WEBHOOK_EVENTS.map((item) => {
+                                  const checked = webhookEvents.includes(item.value);
+                                  return (
+                                    <label
+                                      key={item.value}
+                                      title={item.hint}
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors ${
+                                        checked
+                                          ? 'bg-[#A3F51E]/10 border-[#A3F51E]/40 text-(--app-text)'
+                                          : 'bg-(--app-bg-1) border-white/10 text-(--app-text)/60'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => {
+                                          setWebhookError(null);
+                                          setWebhookNotice(null);
+                                          setWebhookEvents((prev) =>
+                                            prev.includes(item.value)
+                                              ? prev.filter((value) => value !== item.value)
+                                              : [...prev, item.value],
+                                          );
+                                        }}
+                                        className="accent-[#A3F51E]"
+                                      />
+                                      {item.label}
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            </fieldset>
+                            {webhookError && (
+                              <p
+                                role="alert"
+                                className="rounded-xl border border-[#F04452]/30 bg-[#F04452]/10 px-3 py-2.5 text-xs text-[#F04452] leading-relaxed"
+                              >
+                                {webhookError}
+                              </p>
+                            )}
+                            {webhookNotice && (
+                              <p
+                                role="status"
+                                className="rounded-xl border border-[#A3F51E]/30 bg-[#A3F51E]/10 px-3 py-2.5 text-xs text-[#A3F51E] leading-relaxed"
+                              >
+                                {webhookNotice}
+                              </p>
+                            )}
+                            <button
+                              type="submit"
+                              disabled={creatingWebhook}
+                              className="h-10 px-4 rounded-xl bg-[#A3F51E] text-[#0A0A0B] text-sm font-bold hover:bg-[#8FD916] disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              {creatingWebhook && (
+                                <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+                              )}
+                              Añadir webhook
+                            </button>
+                          </form>
+                        )}
+                        {selected.bot && webhooks.length >= MAX_WEBHOOKS_PER_BOT && (
+                          <p className="mt-3 text-[11px] text-(--app-text)/45">
+                            Llegaste al máximo de {MAX_WEBHOOKS_PER_BOT} webhooks por bot.
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Actividad reciente */}
+                      <div className="rounded-2xl bg-(--app-bg-2) border border-white/10 p-4">
+                        <div className="flex items-center gap-2">
+                          <Activity className="w-4 h-4 text-[#F5B324]" aria-hidden />
+                          <h3 className="text-sm font-bold text-(--app-text)">
+                            Actividad reciente
+                          </h3>
+                        </div>
+                        <p className="mt-2 text-xs text-(--app-text)/60 leading-relaxed">
+                          Llamadas a la API y envíos de webhooks de los últimos 30 días.
+                        </p>
+                        {eventsError && (
+                          <p
+                            role="alert"
+                            className="mt-2 rounded-xl border border-[#F04452]/30 bg-[#F04452]/10 px-3 py-2.5 text-xs text-[#F04452] leading-relaxed"
+                          >
+                            {eventsError}
+                          </p>
+                        )}
+                        {eventsLoading && audit.length === 0 ? (
+                          <div className="mt-3 flex items-center gap-2 text-xs text-(--app-text)/60">
+                            <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+                            Cargando actividad…
+                          </div>
+                        ) : audit.length === 0 ? (
+                          <p className="mt-3 rounded-xl bg-(--app-bg-1) border border-white/10 px-3 py-2.5 text-xs text-(--app-text)/55">
+                            Sin actividad todavía.
+                          </p>
+                        ) : (
+                          <ul className="mt-3 divide-y divide-white/5">
+                            {audit.map((entry) => (
+                              <li key={entry.id} className="py-2 flex items-start gap-2 min-w-0">
+                                <span
+                                  className={`mt-1.5 w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+                                    entry.ok ? 'bg-[#A3F51E]' : 'bg-[#F04452]'
+                                  }`}
+                                  aria-hidden
+                                />
+                                <span className="min-w-0 flex-1">
+                                  <code className="block text-xs font-mono text-(--app-text)/85 break-all">
+                                    {entry.action}
+                                  </code>
+                                  <span className="block text-[11px] text-(--app-text)/45">
+                                    {formatDateTime(entry.createdAt)}
+                                    {!entry.ok && typeof entry.detail.error === 'string'
+                                      ? ` · ${entry.detail.error}`
+                                      : ''}
+                                  </span>
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                     </div>
                   )}

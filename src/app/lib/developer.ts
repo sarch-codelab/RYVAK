@@ -60,6 +60,24 @@ export interface AdminSpace {
   ownerId: string | null;
 }
 
+export interface BotWebhook {
+  id: string;
+  botId: string;
+  url: string;
+  secret: string;
+  events: string[];
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface BotAuditEntry {
+  id: number;
+  action: string;
+  detail: Record<string, unknown>;
+  ok: boolean;
+  createdAt: string;
+}
+
 export type DeveloperResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
 const ok = <T>(data: T): DeveloperResult<T> => ({ ok: true, data });
@@ -87,6 +105,140 @@ export const PERMISSION_LABELS: Record<string, string> = {
 export function permissionLabel(permission: string): string {
   return PERMISSION_LABELS[permission] ?? permission;
 }
+
+export const WEBHOOK_EVENTS: { value: string; label: string; hint: string }[] = [
+  { value: 'message.created', label: 'Mensaje nuevo', hint: 'Alguien escribe en un canal del servidor' },
+  { value: 'message.deleted', label: 'Mensaje borrado', hint: 'Se borra un mensaje en un canal del servidor' },
+];
+
+export function webhookEventLabel(event: string): string {
+  return WEBHOOK_EVENTS.find((item) => item.value === event)?.label ?? event;
+}
+
+const MAX_WEBHOOKS = 5;
+
+/** Webhooks del bot. La RLS solo deja ver los de tus apps. */
+export async function listBotWebhooks(botId: string): Promise<DeveloperResult<BotWebhook[]>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  if (!botId) return fail('Bot no válido');
+  const { data, error } = await client
+    .from('nx_bot_webhooks')
+    .select('id, bot_id, url, secret, events, enabled, created_at')
+    .eq('bot_id', botId)
+    .order('created_at', { ascending: false });
+  if (error) return fail(messageOf(error));
+  return ok(
+    asArray<{
+      id: string;
+      bot_id: string;
+      url: string;
+      secret: string;
+      events: string[] | null;
+      enabled: boolean;
+      created_at: string;
+    }>(data).map((row) => ({
+      id: row.id,
+      botId: row.bot_id,
+      url: row.url,
+      secret: row.secret,
+      events: row.events ?? [],
+      enabled: row.enabled,
+      createdAt: row.created_at,
+    })),
+  );
+}
+
+/** Añade un webhook. El servidor genera el secreto de firma. */
+export async function createBotWebhook(
+  botId: string,
+  url: string,
+  events: string[],
+): Promise<DeveloperResult<BotWebhook>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  if (!botId) return fail('Bot no válido');
+  const cleanUrl = url.trim();
+  if (!/^https:\/\/\S+$/i.test(cleanUrl) || cleanUrl.length > 500) {
+    return fail('La URL debe empezar por https:// y tener como máximo 500 caracteres');
+  }
+  const allowed = new Set(WEBHOOK_EVENTS.map((item) => item.value));
+  const cleanEvents = Array.from(new Set(events)).filter((event) => allowed.has(event));
+  if (cleanEvents.length === 0) return fail('Elige al menos un evento');
+
+  const { data, error } = await client
+    .from('nx_bot_webhooks')
+    .insert({ bot_id: botId, url: cleanUrl, events: cleanEvents })
+    .select('id, bot_id, url, secret, events, enabled, created_at');
+  if (error) return fail(messageOf(error));
+
+  const rows = asArray<{
+    id: string;
+    bot_id: string;
+    url: string;
+    secret: string;
+    events: string[] | null;
+    enabled: boolean;
+    created_at: string;
+  }>(data);
+  if (rows.length === 0) return fail('No se pudo guardar el webhook');
+  const row = rows[0];
+  return ok({
+    id: row.id,
+    botId: row.bot_id,
+    url: row.url,
+    secret: row.secret,
+    events: row.events ?? [],
+    enabled: row.enabled,
+    createdAt: row.created_at,
+  });
+}
+
+/** Borra un webhook. La RLS solo deja borrar los de tus apps. */
+export async function deleteBotWebhook(id: string): Promise<DeveloperResult<{ id: string }>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  if (!id) return fail('Webhook no válido');
+  const { data, error } = await client.from('nx_bot_webhooks').delete().eq('id', id).select('id');
+  if (error) return fail(messageOf(error));
+  const rows = asArray<{ id: string }>(data);
+  if (rows.length === 0) return fail('No se pudo borrar el webhook');
+  return ok({ id: rows[0].id });
+}
+
+/** Últimas entradas de auditoría del bot (máximo 50). */
+export async function listBotAudit(
+  botId: string,
+  limit = 30,
+): Promise<DeveloperResult<BotAuditEntry[]>> {
+  const client = await getClient();
+  if (!client) return fail('Sin conexión con el servidor');
+  if (!botId) return fail('Bot no válido');
+  const take = Math.max(1, Math.min(Math.floor(limit) || 30, 50));
+  const { data, error } = await client
+    .from('nx_bot_audit_log')
+    .select('id, action, detail, created_at')
+    .eq('bot_id', botId)
+    .order('created_at', { ascending: false })
+    .limit(take);
+  if (error) return fail(messageOf(error));
+  return ok(
+    asArray<{
+      id: number | string;
+      action: string;
+      detail: Record<string, unknown> | null;
+      created_at: string;
+    }>(data).map((row) => ({
+      id: Number(row.id),
+      action: row.action,
+      detail: row.detail ?? {},
+      ok: row.detail?.ok !== false,
+      createdAt: row.created_at,
+    })),
+  );
+}
+
+export const MAX_WEBHOOKS_PER_BOT = MAX_WEBHOOKS;
 
 /** Lista las apps del usuario con su bot y los servidores donde está instalado. */
 export async function listBotApps(): Promise<DeveloperResult<BotApp[]>> {

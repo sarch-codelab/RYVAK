@@ -1906,7 +1906,7 @@ $$;
 -- API de bots: una sola puerta RPC. El token viaja en el cuerpo y se valida
 -- contra el hash SHA-256. Se llama con la llave anon (sin sesión de usuario).
 -- ---------------------------------------------------------------------------
-create or replace function public.nx_bot_api(
+create or replace function public.nx_bot_api_impl(
   p_token text,
   p_method text,
   p_path text,
@@ -2203,8 +2203,10 @@ grant execute on function public.nx_bot_regenerate_token(uuid) to authenticated;
 revoke all on function public.nx_bot_install(uuid, uuid, text[]) from public;
 grant execute on function public.nx_bot_install(uuid, uuid, text[]) to authenticated;
 
-revoke all on function public.nx_bot_api(text, text, text, jsonb) from public;
-grant execute on function public.nx_bot_api(text, text, text, jsonb) to anon, authenticated;
+-- La implementación no se expone: solo la llama el envoltorio nx_bot_api,
+-- que añade el registro de auditoría (ver sección de Eventos).
+revoke all on function public.nx_bot_api_impl(text, text, text, jsonb) from public;
+revoke all on function public.nx_bot_api_impl(text, text, text, jsonb) from anon, authenticated;
 
 -- ===========================================================================
 -- RYVAK Developer — Fase 3: uso limitado, activar, renombrar y quitar bots
@@ -2391,3 +2393,300 @@ grant execute on function public.nx_bot_uninstall(uuid, uuid) to authenticated;
 
 revoke all on function public.nx_bot_token_info(uuid) from public;
 grant execute on function public.nx_bot_token_info(uuid) to authenticated;
+
+-- ===========================================================================
+-- RYVAK Developer — Eventos: webhooks, auditoría y envoltorio de la API
+-- ---------------------------------------------------------------------------
+-- Los webhooks se entregan con pg_net (petición HTTP asíncrona desde la base
+-- de datos). Cada petición lleva:
+--
+--   X-RYVAK-Event:      message.created | message.deleted
+--   X-RYVAK-Bot:        <bot_id>
+--   X-RYVAK-Signature:  sha256=<HMAC-SHA256 del cuerpo con el secreto>
+--
+-- Solo se avisa de mensajes escritos por personas (no por bots) en canales
+-- de servidores donde el bot sigue instalado con read_messages.
+-- ===========================================================================
+
+-- Requiere la extensión pg_net (schema `net`). En Supabase se activa desde
+-- Database → Extensions o con «Database Webhooks»; no se crea aquí porque
+-- el rol de migraciones no es superusuario.
+
+-- Webhooks del bot. El secreto lo genera el servidor al crear el webhook y
+-- se usa para firmar cada petición.
+create table if not exists public.nx_bot_webhooks (
+  id         uuid primary key default gen_random_uuid(),
+  bot_id     uuid not null references public.nx_bots(id) on delete cascade,
+  url        text not null check (url ~ '^https://' and char_length(url) <= 500),
+  secret     text not null default encode(extensions.gen_random_bytes(24), 'hex'),
+  events     text[] not null default array['message.created']
+    check (cardinality(events) > 0 and events <@ array['message.created', 'message.deleted']),
+  enabled    boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists nx_bot_webhooks_bot_idx on public.nx_bot_webhooks (bot_id);
+
+-- Registro de auditoría: qué hizo cada bot en la API y qué webhooks se enviaron.
+create table if not exists public.nx_bot_audit_log (
+  id         bigint generated always as identity primary key,
+  bot_id     uuid not null references public.nx_bots(id) on delete cascade,
+  action     text not null,
+  detail     jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists nx_bot_audit_bot_idx
+  on public.nx_bot_audit_log (bot_id, created_at desc);
+
+alter table public.nx_bot_webhooks enable row level security;
+alter table public.nx_bot_audit_log enable row level security;
+
+revoke all on public.nx_bot_audit_log from anon, authenticated;
+grant select on public.nx_bot_audit_log to authenticated;
+
+revoke all on public.nx_bot_webhooks from anon;
+grant select, insert, update, delete on public.nx_bot_webhooks to authenticated;
+
+drop policy if exists nx_bot_webhooks_owner on public.nx_bot_webhooks;
+create policy nx_bot_webhooks_owner on public.nx_bot_webhooks
+  for all to authenticated
+  using (exists (
+    select 1 from public.nx_bots b
+    join public.nx_bot_apps a on a.id = b.app_id
+    where b.id = nx_bot_webhooks.bot_id and a.owner_id = auth.uid()
+  ))
+  with check (exists (
+    select 1 from public.nx_bots b
+    join public.nx_bot_apps a on a.id = b.app_id
+    where b.id = nx_bot_webhooks.bot_id and a.owner_id = auth.uid()
+  ));
+
+drop policy if exists nx_bot_audit_owner on public.nx_bot_audit_log;
+create policy nx_bot_audit_owner on public.nx_bot_audit_log
+  for select to authenticated
+  using (exists (
+    select 1 from public.nx_bots b
+    join public.nx_bot_apps a on a.id = b.app_id
+    where b.id = nx_bot_audit_log.bot_id and a.owner_id = auth.uid()
+  ));
+
+-- Cada bot puede tener hasta 5 webhooks. El secreto siempre lo genera el
+-- servidor: no se acepta uno enviado desde el navegador.
+create or replace function public.nx_bot_webhooks_before_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+begin
+  if (select count(*) from public.nx_bot_webhooks where bot_id = new.bot_id) >= 5 then
+    raise exception using errcode = 'PT400', message = 'Cada bot puede tener hasta 5 webhooks';
+  end if;
+  new.url := trim(new.url);
+  new.secret := encode(extensions.gen_random_bytes(24), 'hex');
+  return new;
+end;
+$$;
+
+drop trigger if exists nx_bot_webhooks_before_insert on public.nx_bot_webhooks;
+create trigger nx_bot_webhooks_before_insert
+  before insert on public.nx_bot_webhooks
+  for each row execute function public.nx_bot_webhooks_before_insert();
+
+-- Escribe una entrada de auditoría y limpia las que tienen más de 30 días.
+create or replace function public.nx_bot_log(
+  p_bot_id uuid,
+  p_action text,
+  p_detail jsonb default '{}'::jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if p_bot_id is null then
+    return;
+  end if;
+  insert into public.nx_bot_audit_log (bot_id, action, detail)
+  values (p_bot_id, p_action, coalesce(p_detail, '{}'::jsonb));
+  delete from public.nx_bot_audit_log
+  where bot_id = p_bot_id and created_at < now() - interval '30 days';
+end;
+$$;
+
+revoke all on function public.nx_bot_log(uuid, text, jsonb) from public;
+revoke all on function public.nx_bot_log(uuid, text, jsonb) from anon, authenticated;
+
+-- Envía un webhook firmado. Nunca lanza error hacia quien lo llama: si falla,
+-- queda anotado en la auditoría.
+create or replace function public.nx_bot_send_webhook(
+  p_webhook_id uuid,
+  p_bot_id uuid,
+  p_url text,
+  p_secret text,
+  p_event text,
+  p_payload jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_body jsonb := p_payload || jsonb_build_object(
+    'event', p_event,
+    'webhook_id', p_webhook_id,
+    'sent_at', now()
+  );
+  v_headers jsonb;
+begin
+  v_headers := jsonb_build_object(
+    'Content-Type', 'application/json',
+    'User-Agent', 'RYVAK-Webhooks/1.0',
+    'X-RYVAK-Event', p_event,
+    'X-RYVAK-Bot', p_bot_id::text,
+    'X-RYVAK-Signature',
+      'sha256=' || encode(extensions.hmac(v_body::text, p_secret, 'sha256'), 'hex')
+  );
+  perform net.http_post(
+    url := p_url,
+    body := v_body,
+    headers := v_headers,
+    timeout_milliseconds := 5000
+  );
+  perform public.nx_bot_log(
+    p_bot_id,
+    'webhook.' || p_event,
+    jsonb_build_object('webhook_id', p_webhook_id, 'url', p_url)
+  );
+exception when others then
+  perform public.nx_bot_log(
+    p_bot_id,
+    'webhook.error',
+    jsonb_build_object('webhook_id', p_webhook_id, 'url', p_url, 'error', sqlerrm)
+  );
+end;
+$$;
+
+revoke all on function public.nx_bot_send_webhook(uuid, uuid, text, text, text, jsonb) from public;
+revoke all on function public.nx_bot_send_webhook(uuid, uuid, text, text, text, jsonb) from anon, authenticated;
+
+-- Dispara los webhooks cuando alguien escribe o borra un mensaje en un canal
+-- de un servidor con el bot instalado. Los mensajes de bots no disparan
+-- webhooks para evitar bucles infinitos.
+create or replace function public.nx_bot_message_webhooks()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_row public.nx_messages%rowtype;
+  v_event text;
+  v_space uuid;
+  v_channel_name text;
+  v_payload jsonb;
+  rec record;
+begin
+  if tg_op = 'DELETE' then
+    v_row := old;
+    v_event := 'message.deleted';
+  else
+    v_row := new;
+    v_event := 'message.created';
+  end if;
+
+  if v_row.conversation_id is null then
+    return null;
+  end if;
+
+  select c.space_id, c.name into v_space, v_channel_name
+  from public.nx_channels c
+  where c.id::text = v_row.conversation_id;
+  if v_space is null then
+    return null;
+  end if;
+
+  if exists (select 1 from public.nx_bots b where b.user_id = v_row.author_id) then
+    return null;
+  end if;
+
+  v_payload := jsonb_build_object(
+    'space_id', v_space,
+    'channel', jsonb_build_object('id', v_row.conversation_id, 'name', v_channel_name),
+    'message', jsonb_build_object(
+      'id', v_row.id,
+      'channel_id', v_row.conversation_id,
+      'space_id', v_space,
+      'author_id', v_row.author_id,
+      'author_name', v_row.author_name,
+      'content', v_row.content,
+      'created_at', v_row.created_at,
+      'edited_at', v_row.edited_at
+    )
+  );
+
+  for rec in
+    select w.id, w.bot_id, w.url, w.secret
+    from public.nx_bot_webhooks w
+    join public.nx_bot_installations i
+      on i.bot_id = w.bot_id and i.space_id = v_space
+    join public.nx_bots b on b.id = w.bot_id and b.enabled = true
+    where w.enabled
+      and v_event = any(w.events)
+      and 'read_messages' = any(i.permissions)
+  loop
+    perform public.nx_bot_send_webhook(
+      rec.id, rec.bot_id, rec.url, rec.secret, v_event, v_payload
+    );
+  end loop;
+
+  return null;
+end;
+$$;
+
+drop trigger if exists nx_bot_messages_webhooks on public.nx_messages;
+create trigger nx_bot_messages_webhooks
+  after insert or delete on public.nx_messages
+  for each row execute function public.nx_bot_message_webhooks();
+
+-- Envoltorio público de la API: llama a la implementación y anota en la
+-- auditoría cada llamada correcta. Los errores no se anotan: si la llamada
+-- falla, la transacción entera se deshace, incluido el registro.
+create or replace function public.nx_bot_api(
+  p_token text,
+  p_method text,
+  p_path text,
+  p_body jsonb default '{}'::jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_bot_id uuid;
+  v_method text := upper(coalesce(nullif(trim(p_method), ''), 'GET'));
+  v_path text := left(trim(both '/' from coalesce(p_path, '')), 200);
+  v_result jsonb;
+begin
+  v_result := public.nx_bot_api_impl(p_token, p_method, p_path, p_body);
+
+  select b.id into v_bot_id
+  from public.nx_bots b
+  join public.nx_bot_tokens t on t.bot_id = b.id
+  where t.token_hash = encode(extensions.digest(coalesce(p_token, ''), 'sha256'), 'hex');
+
+  perform public.nx_bot_log(
+    v_bot_id,
+    v_method || ' /' || v_path,
+    jsonb_build_object('ok', true)
+  );
+  return v_result;
+end;
+$$;
+
+revoke all on function public.nx_bot_api(text, text, text, jsonb) from public;
+grant execute on function public.nx_bot_api(text, text, text, jsonb) to anon, authenticated;
